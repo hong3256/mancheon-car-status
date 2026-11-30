@@ -8,8 +8,13 @@
 (function () {
   'use strict';
 
-  var CFG_KEY = 'mancheon_car_cfg_v1';   /* 연결 주소 + 비밀번호 */
-  var UI_KEY  = 'mancheon_car_ui_v1';    /* 화면 설정(입력 폼 펼침) */
+  /* 기본 Apps Script 주소 — 평소에는 이 주소로 바로 연결하므로 사용자는 비밀번호만 넣으면 된다.
+     (Apps Script 서버가 비밀번호 없이는 어떤 명단도 돌려주지 않으므로 주소가 공개되어도 개인정보는 안전하다.) */
+  var DEFAULT_URL = 'https://script.google.com/macros/s/AKfycbzpBf6123q_Y-uckOHJvvHEzKv1nvp-B4w5dKRJ9aouIk3rfCKBf8INd5WhYnrRdtapmQ/exec';
+
+  var CFG_KEY = 'mancheon_car_cfg_v2';     /* 연결 주소 + 비밀번호 */
+  var CFG_KEY_V1 = 'mancheon_car_cfg_v1';  /* 예전 판 — 비밀번호만 이어받는다 */
+  var UI_KEY  = 'mancheon_car_ui_v1';      /* 화면 설정(입력 폼 펼침) */
   var TIMEOUT = 20000;
 
   /* ------------------------------------------------ 상태 ------------------------------------------------ */
@@ -46,15 +51,24 @@
 
   /* ------------------------------------------------ 저장(localStorage) ------------------------------------------------ */
   function loadCfg() {
-    try {
-      var o = JSON.parse(localStorage.getItem(CFG_KEY) || 'null');
-      if (o && typeof o === 'object') return { url: str(o.url), token: str(o.token) };
-    } catch (e) { }
-    return { url: '', token: '' };
+    var o = null;
+    try { o = JSON.parse(localStorage.getItem(CFG_KEY) || 'null'); } catch (e) { }
+    if (!o || typeof o !== 'object') {
+      /* 예전 판(v1)에 저장해 둔 비밀번호는 그대로 이어받는다(주소는 기본 주소를 쓴다). */
+      try {
+        var old = JSON.parse(localStorage.getItem(CFG_KEY_V1) || 'null');
+        if (old && typeof old === 'object') o = old;
+      } catch (e) { }
+    }
+    o = (o && typeof o === 'object') ? o : {};
+    return { url: str(o.url) || DEFAULT_URL, token: str(o.token) };
   }
   function saveCfg() {
     try { localStorage.setItem(CFG_KEY, JSON.stringify(state.cfg)); } catch (e) { }
   }
+  /* 주소 칸이 비어 있으면 기본 주소를 쓴다. */
+  function normUrl(v) { return str(v) || DEFAULT_URL; }
+  function isDefaultUrl(v) { return str(v).replace(/\/+$/, '') === DEFAULT_URL.replace(/\/+$/, ''); }
   function loadUi() {
     try {
       var o = JSON.parse(localStorage.getItem(UI_KEY) || 'null');
@@ -64,7 +78,7 @@
   function saveUi() {
     try { localStorage.setItem(UI_KEY, JSON.stringify({ addOpen: !!state.addOpen })); } catch (e) { }
   }
-  function isConnected() { return !!(state.cfg && state.cfg.url && state.cfg.token); }
+  function isConnected() { return !!(state.cfg && normUrl(state.cfg.url) && state.cfg.token); }
 
   /* ------------------------------------------------ 정렬: 사무실 내선번호 오름차순 ------------------------------------------------ */
   /* 숫자 내선번호가 앞(오름차순), 내선번호가 없는 사람은 뒤. 같으면 연번 순. */
@@ -142,7 +156,7 @@
 
   /* ------------------------------------------------ 시트(Apps Script) 통신 ------------------------------------------------ */
   function apiBase() {
-    var u = str(state.cfg && state.cfg.url);
+    var u = normUrl(state.cfg && state.cfg.url);
     if (!u) return '';
     if (!/^https?:\/\//i.test(u)) u = 'https://' + u;
     return u;
@@ -174,14 +188,14 @@
     var j;
     try { j = JSON.parse(String(txt || '').trim()); }
     catch (e) {
-      throw new Error('시트 응답을 읽지 못했습니다. Apps Script 배포 주소(/exec)와 액세스 권한(모든 사용자)을 확인해 주세요.');
+      throw new Error('시트 응답을 읽지 못했습니다. 잠시 뒤 다시 시도하거나 ⚙ 연결 설정에서 비밀번호를 확인해 주세요.');
     }
     if (!j || j.ok !== true) throw new Error((j && j.error) || '시트가 요청을 거부했습니다.');
     return j;
   }
   function apiGet(action, token) {
     var base = apiBase();
-    if (!base) return Promise.reject(new Error('먼저 ⚙ 연결 설정에서 Apps Script 주소와 비밀번호를 넣어 주세요.'));
+    if (!base) return Promise.reject(new Error('먼저 ⚙ 연결 설정에서 비밀번호를 넣어 주세요.'));
     var t = str(token || (state.cfg && state.cfg.token));
     if (!t) return Promise.reject(new Error('비밀번호가 없습니다. ⚙ 연결 설정에서 넣어 주세요.'));
     var url = base + (base.indexOf('?') >= 0 ? '&' : '?') +
@@ -191,7 +205,7 @@
   }
   function apiPost(payload) {
     var base = apiBase();
-    if (!base) return Promise.reject(new Error('먼저 ⚙ 연결 설정에서 Apps Script 주소와 비밀번호를 넣어 주세요.'));
+    if (!base) return Promise.reject(new Error('먼저 ⚙ 연결 설정에서 비밀번호를 넣어 주세요.'));
     return requestText(base, {
       method: 'POST',
       headers: { 'Content-Type': 'text/plain;charset=utf-8' },
@@ -322,31 +336,35 @@
   function setupHTML() {
     return '' +
       '<div class="setup-body">' +
-      '  <h2>🔗 구글 시트 연결</h2>' +
-      '  <p class="lead">교직원 명단은 <b>학교 구글 시트</b>에만 있습니다. 아래에 <b>Apps Script 웹앱 주소</b>와 <b>비밀번호</b>를 넣어야 명단을 불러옵니다. ' +
-      '      주소와 비밀번호는 <b>이 기기의 브라우저에만</b> 저장되고, 인터넷에 공개되지 않습니다.</p>' +
+      '  <h2>🔑 비밀번호만 넣어 주세요</h2>' +
+      '  <p class="lead">교직원 명단은 <b>학교 구글 시트</b>에만 있습니다. 아래에 <b>비밀번호</b>를 넣고 <b>불러오기</b>를 누르면 명단이 나옵니다. ' +
+      '      비밀번호는 <b>이 기기의 브라우저에만</b> 저장되고, 인터넷에 공개되지 않습니다.</p>' +
       '  <div class="setup-grid">' +
-      '    <label>Apps Script 웹앱 주소 (/exec)' +
-      '      <input id="cfgUrl" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/.../exec" value="' + esc(state.cfg.url) + '">' +
-      '    </label>' +
       '    <label>비밀번호' +
       '      <input id="cfgPw" type="password" inputmode="numeric" autocomplete="off" placeholder="시트에 설정한 비밀번호" value="' + esc(state.cfg.token) + '">' +
       '    </label>' +
       '  </div>' +
-      '  <div class="st" id="setupSt"></div>' +
+      '  <div class="st' + (state.error ? ' err' : '') + '" id="setupSt">' + esc(state.error) + '</div>' +
       '  <div class="setup-ft">' +
-      '    <button type="button" class="btn primary" data-act="cfg-save">저장하고 불러오기</button>' +
-      '    <button type="button" class="btn ghost" data-act="cfg-help">설정 방법 보기</button>' +
+      '    <button type="button" class="btn primary" data-act="cfg-save">불러오기</button>' +
       '  </div>' +
+      '  <details class="adv" id="cfgAdv">' +
+      '    <summary>고급 설정 — 주소 바꾸기</summary>' +
+      '    <label for="cfgUrl">Apps Script 웹앱 주소 (/exec)</label>' +
+      '    <input id="cfgUrl" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="비워 두면 기본 주소를 씁니다" value="' + esc(isDefaultUrl(state.cfg.url) ? '' : state.cfg.url) + '">' +
+      '    <p class="adv-note">평소에는 비워 두세요. 시트를 다른 곳으로 옮겨 웹앱을 다시 배포했을 때만 새 주소를 넣습니다.</p>' +
+      '    <button type="button" class="btn sm ghost" data-act="cfg-help">처음 배포하는 방법 보기</button>' +
+      '  </details>' +
       '</div>';
   }
   function renderSetup() {
     var card = $('#setupCard');
     if (!card) return;
-    var show = !isConnected();
+    /* 비밀번호가 없거나, 비밀번호가 틀려 불러오지 못했으면 다시 물어본다. */
+    var show = !isConnected() || (!!state.error && !state.loaded);
     card.hidden = !show;
-    if (!show) { card.innerHTML = ''; return; }
-    if (!card.innerHTML) card.innerHTML = setupHTML();
+    if (!show) { if (card.innerHTML) card.innerHTML = ''; return; }
+    card.innerHTML = setupHTML();
   }
 
   /* ------------------------------------------------ 상태 표시 ------------------------------------------------ */
@@ -354,7 +372,7 @@
   function renderStatus() {
     var el = $('#connState');
     if (!el) return;
-    var t = '시트 연결 전 — ⚙ 연결 설정';
+    var t = '시트 연결 전 — 비밀번호를 넣어 주세요';
     var cls = '';
     if (state.error) { t = '불러오기 실패 — 아래 안내를 확인해 주세요'; cls = 'err'; }
     else if (state.loading) { t = '구글 시트에서 불러오는 중…'; cls = 'busy'; }
@@ -384,7 +402,7 @@
     if (!q) { out.innerHTML = ''; out.className = 'q-out'; return; }
     if (!isConnected()) {
       out.className = 'q-out';
-      out.innerHTML = '<p class="q-note">먼저 구글 시트에 연결해 주세요.</p>';
+      out.innerHTML = '<p class="q-note">먼저 비밀번호를 넣어 명단을 불러와 주세요.</p>';
       return;
     }
     if (!state.rows.length) {
@@ -443,7 +461,7 @@
 
     if (!isConnected()) {
       body.innerHTML = '<div class="empty"><h3>아직 시트에 연결하지 않았습니다</h3>' +
-        '<p>위의 <b>구글 시트 연결</b>에 Apps Script 주소와 비밀번호를 넣으면 명단이 여기에 나옵니다.</p></div>';
+        '<p>위의 <b>비밀번호</b> 칸에 비밀번호를 넣고 <b>불러오기</b>를 누르면 명단이 여기에 나옵니다.</p></div>';
       return;
     }
     if (state.loading && !state.rows.length) {
@@ -584,17 +602,17 @@
     openModal('' +
       '<h3>⚙ 연결 설정</h3>' +
       '<div class="bd">' +
-      '  <p>명단은 <b>만천초등학교 차량 현황</b> 구글 시트에 있고, Apps Script를 통해 비밀번호로만 열립니다. ' +
-      '      주소와 비밀번호는 <b>이 기기의 브라우저에만</b> 저장됩니다.</p>' +
-      '  <label for="mUrl">Apps Script 웹앱 주소 (/exec)</label>' +
-      '  <input id="mUrl" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="https://script.google.com/macros/s/.../exec" value="' + esc(state.cfg.url) + '">' +
+      '  <p>명단은 <b>만천초등학교 차량 현황</b> 구글 시트에 있고, Apps Script를 통해 <b>비밀번호</b>로만 열립니다. ' +
+      '      비밀번호는 <b>이 기기의 브라우저에만</b> 저장됩니다.</p>' +
       '  <label for="mPw">비밀번호</label>' +
       '  <input id="mPw" type="password" inputmode="numeric" autocomplete="off" placeholder="시트에 설정한 비밀번호" value="' + esc(state.cfg.token) + '">' +
+      '  <details class="adv">' +
+      '    <summary>고급 설정 — 주소 바꾸기</summary>' +
+      '    <label for="mUrl">Apps Script 웹앱 주소 (/exec)</label>' +
+      '    <input id="mUrl" type="text" inputmode="url" autocomplete="off" spellcheck="false" placeholder="비워 두면 기본 주소를 씁니다" value="' + esc(isDefaultUrl(state.cfg.url) ? '' : state.cfg.url) + '">' +
+      '    <p class="adv-note">평소에는 비워 두세요. 웹앱을 다시 배포해 주소가 바뀌었을 때만 새 주소를 넣습니다.</p>' +
+      '  </details>' +
       '  <div class="st" id="mSt"></div>' +
-      '  <div class="note">' +
-      '    <b>처음 한 번만</b> — 구글 시트 → 확장 프로그램 → Apps Script 에 <b>car-status-apps-script.txt</b> 내용을 붙여넣고, ' +
-      '    「배포 → 새 배포 → 웹 앱」에서 <b>다음 사용자로 실행: 나</b>, <b>액세스 권한: 모든 사용자</b>로 배포한 뒤 그 주소(/exec)를 위에 넣으세요.' +
-      '  </div>' +
       '</div>' +
       '<div class="ft">' +
       '  <button type="button" class="btn ghost" data-act="modal-close">닫기</button>' +
@@ -604,7 +622,7 @@
       '</div>');
   }
   function readSettingsModal() {
-    var url = str($('#mUrl') ? $('#mUrl').value : '');
+    var url = normUrl($('#mUrl') ? $('#mUrl').value : '');
     var pw = str($('#mPw') ? $('#mPw').value : '');
     return { url: url, token: pw };
   }
@@ -802,22 +820,19 @@
         break;
       }
       case 'cfg-save': {
-        var u = str($('#cfgUrl') ? $('#cfgUrl').value : '');
         var p = str($('#cfgPw') ? $('#cfgPw').value : '');
-        if (!u) { setSt('setupSt', 'Apps Script 웹앱 주소를 넣어 주세요.', false); return; }
+        var u = normUrl($('#cfgUrl') ? $('#cfgUrl').value : '');
         if (!p) { setSt('setupSt', '비밀번호를 넣어 주세요.', false); return; }
         state.cfg = { url: u, token: p }; saveCfg();
-        setSt('setupSt', '연결 정보를 저장했습니다. 불러오는 중…', true);
-        renderSetup();
+        setSt('setupSt', '비밀번호를 저장했습니다. 불러오는 중…', true);
         load().then(function () {
-          if (state.error) { toast('주소나 비밀번호를 확인해 주세요'); }
+          if (state.error) { toast('비밀번호를 확인해 주세요'); }
           else toast('연결되었습니다 · ' + state.rows.length + '명');
         });
         break;
       }
       case 'cfg-test': {
         var s = readSettingsModal();
-        if (!s.url) { setSt('mSt', 'Apps Script 웹앱 주소를 넣어 주세요.', false); return; }
         if (!s.token) { setSt('mSt', '비밀번호를 넣어 주세요.', false); return; }
         setSt('mSt', '확인 중…', true);
         var keep = state.cfg;
@@ -833,20 +848,19 @@
       }
       case 'cfg-apply': {
         var s2 = readSettingsModal();
-        if (!s2.url) { setSt('mSt', 'Apps Script 웹앱 주소를 넣어 주세요.', false); return; }
         if (!s2.token) { setSt('mSt', '비밀번호를 넣어 주세요.', false); return; }
         state.cfg = { url: s2.url, token: s2.token }; saveCfg();
         setSt('mSt', '저장했습니다. 불러오는 중…', true);
         closeModal();
         renderAll();
         load().then(function () {
-          if (state.error) toast('불러오지 못했습니다. 주소·비밀번호를 확인해 주세요.');
+          if (state.error) toast('불러오지 못했습니다. 비밀번호를 확인해 주세요.');
           else toast('연결되었습니다 · ' + state.rows.length + '명');
         });
         break;
       }
       case 'cfg-forget': {
-        state.cfg = { url: '', token: '' }; saveCfg();
+        state.cfg = { url: DEFAULT_URL, token: '' }; saveCfg();
         state.rows = []; state.loaded = false; state.error = ''; state.q = '';
         var q3 = $('#q'); if (q3) q3.value = '';
         closeModal(); renderAll();
@@ -905,7 +919,7 @@
     if (window.MCS_TEST_ROWS) return;
     if (isConnected()) load();
     else if (!isMobile()) {
-      var u = $('#cfgUrl'); if (u) setTimeout(function () { try { u.focus(); } catch (e) { } }, 120);
+      var u = $('#cfgPw'); if (u) setTimeout(function () { try { u.focus(); } catch (e) { } }, 120);
     }
     if ('serviceWorker' in navigator && location.protocol === 'https:') {
       window.addEventListener('load', function () {
@@ -931,6 +945,9 @@
     load: load,
     rowKey: rowKey,
     cleanExt: cleanExt,
+    DEFAULT_URL: DEFAULT_URL,
+    normUrl: normUrl,
+    isDefaultUrl: isDefaultUrl,
     openSettings: openSettings
   };
 

@@ -45,6 +45,31 @@ window.MCS_TEST_ROWS = [
     var M = window.MCS;
     var rows = window.MCS_TEST_ROWS;
 
+    /* ---- 기본 주소 내장 ---- */
+    t('기본 Apps Script 주소가 코드에 들어 있음', /^https:\/\/script\.google\.com\/macros\/s\/[^\s]+\/exec$/.test(M.DEFAULT_URL), M.DEFAULT_URL);
+    eq('주소 칸이 비면 기본 주소 사용', M.normUrl(''), M.DEFAULT_URL);
+    t('기본 주소인지 알아보기', M.isDefaultUrl(M.DEFAULT_URL), 'isDefaultUrl');
+    t('다른 주소는 기본 주소가 아님', !M.isDefaultUrl('https://app.test/exec'), 'isDefaultUrl');
+
+    /* ---- 처음 연결 화면: 비밀번호만 넣는 카드 ---- */
+    var keepCfg = M.state.cfg;
+    M.state.cfg = { url: M.DEFAULT_URL, token: '' };
+    M.renderAll();
+    var sc = document.getElementById('setupCard');
+    t('비밀번호가 없으면 연결 카드가 보임', !sc.hidden);
+    t('비밀번호 칸이 있음', !!document.getElementById('cfgPw'));
+    var adv = sc.querySelector('details');
+    t('주소 칸은 고급 설정 안에 접혀 있음', !!adv && !adv.open && !!adv.querySelector('#cfgUrl'), adv ? String(adv.open) : 'none');
+    eq('기본 주소를 쓸 때는 주소 칸이 비어 있음', (document.getElementById('cfgUrl') || {}).value, '');
+    t('큰 버튼은 불러오기 하나', /불러오기/.test((sc.querySelector('[data-act="cfg-save"]') || {}).textContent || ''));
+    /* 비밀번호 없이 불러오기 → 안내만 */
+    document.getElementById('cfgPw').value = '';
+    sc.querySelector('[data-act="cfg-save"]').click();
+    eq('비밀번호 없이 불러오면 안내', document.getElementById('setupSt').textContent, '비밀번호를 넣어 주세요.');
+    t('비밀번호 없이는 저장되지 않음', !M.state.cfg.token);
+    M.state.cfg = keepCfg;
+    M.renderAll();
+
     /* ---- 값 다루기 ---- */
     eq('extNum 숫자 그대로', M.extNum('3102'), 3102);
     eq('extNum 쉼표 제거', M.extNum('3,120'), 3120);
@@ -142,36 +167,35 @@ window.MCS_TEST_ROWS = [
     }).then(function () {
       eq('이름 없이 추가하면 안내', document.getElementById('addSt').textContent, '이름을 넣어 주세요.');
 
-      /* ---- 모달: 설정 ---- */
+      /* ---- 모달: 설정(비밀번호만) ---- */
       document.querySelector('[data-act="settings"]').click();
       return sleep(60);
     }).then(function () {
-      t('연결 설정 창 열림', !!document.getElementById('mUrl'));
-      t('연결 설정에 저장된 주소 표시', (document.getElementById('mUrl') || {}).value !== undefined);
+      t('연결 설정 창 열림', !!document.getElementById('mPw'));
+      t('연결 설정도 비밀번호만 묻는다', !!document.querySelector('#modal .bd label[for="mPw"]') && !!document.getElementById('mPw'));
+      var md = document.querySelector('#modal details');
+      t('설정 창의 주소 칸은 고급 설정에 접혀 있음', !!md && !md.open && !!md.querySelector('#mUrl'), md ? String(md.open) : 'none');
+      eq('설정 창 주소 칸에 지금 쓰는 주소 표시', document.getElementById('mUrl').value, MCS.state.cfg.url);
 
-      /* ---- 연결 설정 검증 ---- */
-      document.getElementById('mUrl').value = '';
+      /* ---- 연결 설정 검증: 비밀번호 없이는 저장 안 됨 ---- */
       document.getElementById('mPw').value = '';
       document.querySelector('[data-act="cfg-apply"]').click();
       return sleep(60);
     }).then(function () {
-      eq('주소 없이 저장하면 안내', document.getElementById('mSt').textContent, 'Apps Script 웹앱 주소를 넣어 주세요.');
-      document.getElementById('mUrl').value = 'https://script.google.com/macros/s/ABC/exec';
-      document.querySelector('[data-act="cfg-apply"]').click();
-      return sleep(60);
-    }).then(function () {
       eq('비밀번호 없이 저장하면 안내', document.getElementById('mSt').textContent, '비밀번호를 넣어 주세요.');
-      document.querySelector('[data-act="modal-close"]').click();
-      return sleep(40);
+      /* 비밀번호는 넣되 닿지 않는 주소로 저장 → 실패 후 비밀번호를 다시 묻는다 */
+      document.getElementById('mPw').value = '1234';
+      document.getElementById('mUrl').value = 'https://127.0.0.1:1/exec';
+      MCS.state.loaded = false;   /* 새 기기에서 처음 넣는 상황 */
+      document.querySelector('[data-act="cfg-apply"]').click();
+      return sleep(900);
     }).then(function () {
-      /* ---- 닿지 않는 주소 → 오류 안내 ---- */
-      MCS.state.cfg = { url: 'https://127.0.0.1:1/exec', token: '0000' };
-      return MCS.load();
-    }).then(function () {
-      return sleep(300);
-    }).then(function () {
+      eq('넣은 주소로 연결 시도', MCS.state.cfg.url, 'https://127.0.0.1:1/exec');
       t('닿지 않는 주소 → 실패 표시', /불러오기 실패/.test(document.getElementById('connState').textContent), document.getElementById('connState').textContent);
       t('오류 화면에 다시 시도 버튼', !!document.querySelector('#listBody .empty.err [data-act="reload"]'));
+      t('실패하면 비밀번호를 다시 묻는 카드가 보임', !document.getElementById('setupCard').hidden);
+      eq('카드에 넣은 비밀번호가 남아 있음', document.getElementById('setupCard').querySelector('#cfgPw').value, '1234');
+      t('카드에 실패 사유 표시', /연결|불러오/.test(document.getElementById('setupSt').textContent), document.getElementById('setupSt').textContent);
       finish();
     })['catch'](function (e) {
       t('점검 실행 중 오류', false, e && e.message);

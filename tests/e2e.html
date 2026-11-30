@@ -142,15 +142,20 @@ SHEET = makeSheet([
 
     /* --- 1. 연결 전 화면 --- */
     t('처음에는 연결 설정을 요구', !document.getElementById('setupCard').hidden);
+    t('연결 카드에 비밀번호 칸이 바로 보임', !!document.getElementById('cfgPw'));
+    var adv = document.querySelector('#setupCard details');
+    t('주소 칸은 고급 설정에 접혀 있음', !!adv && !adv.open && !!adv.querySelector('#cfgUrl'), adv ? String(adv.open) : 'none');
+    eq('기본 주소를 쓸 때 주소 칸은 비어 있음', (document.getElementById('cfgUrl') || {}).value, '');
     eq('연결 전에는 목록이 비어 안내', document.querySelector('#listBody .empty') ? 'ok' : 'none', 'ok');
 
-    /* --- 2. 연결(주소+비밀번호) → 명단 불러오기 --- */
+    /* --- 2. 연결(비밀번호) → 명단 불러오기 : 시험용 서버 주소만 고급 설정에 넣는다 --- */
     document.getElementById('cfgUrl').value = 'https://app.test/exec';
     document.getElementById('cfgPw').value = PW;
     document.querySelector('[data-act="cfg-save"]').click();
     return sleep(400).then(function () {
       eq('연결하면 명단 7명', rowCount(), 7);
       eq('연결되면 설정 카드가 사라짐', document.getElementById('setupCard').hidden, 'true');
+      eq('넣은 주소로 연결 저장', MCS.state.cfg.url, 'https://app.test/exec');
       t('연결 상태 표시', /연결됨/.test(document.getElementById('connState').textContent), document.getElementById('connState').textContent);
       eq('첫 줄은 내선 3000', document.querySelector('.tbl tbody tr .c-ext b').textContent, '3000');
       eq('마지막 줄은 내선 없는 사람', document.querySelectorAll('.tbl tbody tr .c-nm b')[6].textContent, '너머버');

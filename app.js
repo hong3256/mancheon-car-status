@@ -29,6 +29,8 @@
     q: '',
     addOpen: false,
     highlight: '',
+    edit: null,        /* 수정 중인 사람 { row, token } */
+    editRow: null,     /* 관리자 비밀번호를 확인 중인 사람 */
     printing: false,
     busy: false
   };
@@ -359,7 +361,7 @@
       '  <h2>🔑 비밀번호만 넣어 주세요</h2>' +
       '  <p class="lead">교직원 명단은 <b>학교 구글 시트</b>에만 있습니다. 아래에 <b>비밀번호</b>를 넣고 <b>불러오기</b>를 누르면 명단이 나옵니다. ' +
       '      비밀번호는 <b>이 기기의 브라우저에만</b> 저장되고, 인터넷에 공개되지 않습니다. ' +
-      '      목록 조회와 신규 추가는 <b>조회용 비밀번호</b>로도 할 수 있고, 삭제는 <b>관리자 비밀번호</b>가 있어야 됩니다.</p>' +
+      '      목록 조회와 신규 추가는 <b>조회용 비밀번호</b>로도 할 수 있고, <b>사람을 눌러 고치는 수정</b>과 삭제는 <b>관리자 비밀번호</b>가 있어야 됩니다.</p>' +
       '  <div class="setup-grid">' +
       '    <label>비밀번호' +
       '      <input id="cfgPw" type="password" inputmode="numeric" autocomplete="off" placeholder="조회용·관리자 비밀번호" value="' + esc(state.cfg.token) + '">' +
@@ -458,10 +460,11 @@
         '<span class="ph-hint">차량번호 4자리로 조회하면 표시됩니다</span>';
     }
     return '' +
-      '<div class="hit">' +
+      '<div class="hit ptr" data-act="edit" data-key="' + esc(rowKey(r)) + '" tabindex="0" title="눌러서 수정">' +
       '  <div class="hit-top">' +
       '    <span class="hit-name">' + esc(r.name || '(이름 없음)') + '</span>' +
       '    <span class="hit-rank">' + esc(r.rank || '직급 없음') + '</span>' +
+      '    <span class="hit-edit">✏️ 수정</span>' +
       '  </div>' +
       '  <div class="hit-big">' +
       '    <div class="big ext">' +
@@ -486,7 +489,7 @@
     var body = $('#listBody');
     if (!body) return;
     var sub = $('#listSub');
-    if (sub) sub.textContent = (state.q ? '검색 결과' : '사무실 내선번호 순') + ' · 핸드폰번호 가림';
+    if (sub) sub.textContent = (state.q ? '검색 결과' : '사무실 내선번호 순') + ' · 핸드폰번호 가림 · 사람을 누르면 수정';
 
     if (!isConnected()) {
       body.innerHTML = '<div class="empty"><h3>아직 시트에 연결하지 않았습니다</h3>' +
@@ -534,7 +537,7 @@
       rows.map(function (r, i) {
         var ph = str(r.phone);
         var hl = state.highlight && state.highlight === rowKey(r) ? ' hl' : '';
-        return '<tr class="' + (hl ? 'hl' : '') + '">' +
+        return '<tr class="ptr' + (hl ? ' hl' : '') + '" data-act="edit" data-key="' + esc(rowKey(r)) + '" tabindex="0" title="눌러서 수정">' +
           '<td class="c-no">' + (i + 1) + '</td>' +
           '<td class="c-nm"><b>' + esc(r.name) + '</b></td>' +
           '<td class="c-rk">' + esc(r.rank) + '</td>' +
@@ -553,13 +556,14 @@
     return '<div class="cards">' + rows.map(function (r, i) {
       var ph = str(r.phone);
       var hl = state.highlight && state.highlight === rowKey(r) ? ' hl' : '';
-      return '<div class="mcard' + hl + '">' +
+      return '<div class="mcard ptr' + hl + '" data-act="edit" data-key="' + esc(rowKey(r)) + '" tabindex="0" title="눌러서 수정">' +
         '<div class="m1">' +
         '<span class="m-no">' + (i + 1) + '</span>' +
         '<b class="m-nm">' + esc(r.name) + '</b>' +
         '<span class="m-rk">' + esc(r.rank) + '</span>' +
         '<span class="spacer"></span>' +
         '<span class="m-ext"><span>내선</span><b>' + esc(r.ext || '—') + '</b></span>' +
+        '<span class="m-edit" aria-hidden="true">✏️</span>' +
         '</div>' +
         '<div class="m2">' +
         '<span class="m-car">' + esc(r.car || '차종 —') + '</span>' +
@@ -594,7 +598,7 @@
     mask.hidden = false;
     document.body.classList.add('modal-on');
     var f = modal.querySelector('input, button.primary');
-    if (f) setTimeout(function () { try { f.focus(); if (f.select) f.select(); } catch (e) { } }, 30);
+    if (f) setTimeout(function () { try { f.focus(); if (f.select && !f.hasAttribute('data-noselect')) f.select(); } catch (e) { } }, 30);
   }
   function closeModal() {
     var mask = $('#mask');
@@ -602,6 +606,8 @@
     mask.hidden = true;
     $('#modal').innerHTML = '';
     state.pendingDelete = null;
+    state.edit = null;
+    state.editRow = null;
     document.body.classList.remove('modal-on');
   }
   function setSt(id, msg, ok) {
@@ -727,6 +733,133 @@
     });
   }
 
+  /* ------------------------------------------------ 수정 ------------------------------------------------ */
+  /* 사람을 누르면: 관리자로 들어와 있으면 바로 수정 창, 조회용이면 먼저 관리자 비밀번호를 확인한다.
+     비밀번호 값은 코드에 없다 — 서버(ping)가 관리자인지 알려 주고, 저장할 때도 서버가 한 번 더 막는다. */
+  function startEdit(row) {
+    if (!row || state.busy) return;
+    if (state.role === 'admin') { openEdit(row, state.cfg.token); return; }
+    openEditAuth(row);
+  }
+  function whoHTML(row) {
+    return '<p class="del-who"><b>' + esc(row.name) + '</b> ' +
+      '<span>' + esc([row.rank, row.car, row.plate].filter(Boolean).join(' · ')) + '</span>' +
+      '<span class="del-ext">내선 ' + esc(row.ext || '—') + '</span></p>';
+  }
+  function openEditAuth(row) {
+    state.edit = null;
+    state.editRow = row;
+    openModal('' +
+      '<h3>🔐 관리자 확인</h3>' +
+      '<div class="bd">' +
+      whoHTML(row) +
+      '  <p>차량 정보 수정은 <b>관리자 비밀번호</b>가 있을 때만 됩니다. 조회용 비밀번호로는 수정할 수 없습니다.</p>' +
+      '  <label for="editPw">관리자 비밀번호</label>' +
+      '  <input id="editPw" type="password" inputmode="numeric" autocomplete="off" placeholder="관리자 비밀번호">' +
+      '  <div class="st" id="editAuthSt"></div>' +
+      '</div>' +
+      '<div class="ft">' +
+      '  <button type="button" class="btn ghost" data-act="modal-close">취소</button>' +
+      '  <button type="button" class="btn primary" data-act="edit-auth-ok">확인</button>' +
+      '</div>');
+    var el = $('#editPw');
+    if (el) el.addEventListener('keydown', function (e) {
+      if (e.key === 'Enter') { e.preventDefault(); doEditAuth(row); }
+    });
+  }
+  function doEditAuth(row) {
+    var pw = str($('#editPw') ? $('#editPw').value : '');
+    if (!pw) { setSt('editAuthSt', '관리자 비밀번호를 넣어 주세요.', false); return; }
+    if (state.busy) return;
+    state.busy = true;
+    setSt('editAuthSt', '확인하는 중…', true);
+    apiGet('ping', pw).then(function (j) {
+      state.busy = false;
+      if (str(j.role) !== 'admin') {
+        setSt('editAuthSt', '관리자 비밀번호가 아닙니다. 조회용 비밀번호로는 수정할 수 없습니다.', false);
+        return;
+      }
+      openEdit(row, pw);
+    })['catch'](function (e) {
+      state.busy = false;
+      setSt('editAuthSt', (e && e.message) || '확인하지 못했습니다.', false);
+    });
+  }
+  function openEdit(row, token) {
+    state.edit = { row: row, token: token };
+    state.editRow = row;
+    var fld = function (id, name, label, val, attrs) {
+      return '<label>' + label + '<input id="' + id + '" name="' + name + '" ' + (attrs || '') +
+        ' value="' + esc(val) + '"></label>';
+    };
+    openModal('' +
+      '<h3>✏️ 차량 정보 수정</h3>' +
+      '<form id="editForm" autocomplete="off" novalidate>' +
+      '<div class="bd">' +
+      whoHTML(row) +
+      '  <p class="hint">고칠 값을 넣고 <b>저장</b>을 누르면 구글 시트에 반영되고 <b>사무실 내선번호 순</b>으로 다시 정렬됩니다.</p>' +
+      '  <div class="grid">' +
+      fld('ed_name', 'name', '이름 <em>*</em>', row.name, 'maxlength="20" placeholder="예) 홍길동" data-noselect') +
+      fld('ed_rank', 'rank', '직급', row.rank, 'maxlength="20" placeholder="예) 교무부장"') +
+      fld('ed_car', 'car', '차종', row.car, 'maxlength="30" placeholder="예) 그랜저"') +
+      fld('ed_plate', 'plate', '차량번호', row.plate, 'maxlength="20" placeholder="예) 123가4567"') +
+      fld('ed_phone', 'phone', '핸드폰번호', row.phone, 'inputmode="tel" maxlength="20" placeholder="010-0000-0000"') +
+      fld('ed_ext', 'ext', '사무실 내선번호', row.ext, 'inputmode="numeric" maxlength="10" placeholder="예) 3102"') +
+      '  </div>' +
+      '  <div class="st" id="editSt"></div>' +
+      '</div>' +
+      '<div class="ft">' +
+      '  <button type="button" class="btn ghost" data-act="modal-close">취소</button>' +
+      '  <button type="submit" class="btn primary" id="editSaveBtn">저장</button>' +
+      '</div>' +
+      '</form>');
+  }
+  function submitEdit(form) {
+    var cur = state.edit;
+    if (!cur) return;
+    var get = function (n) { var el = form.querySelector('[name="' + n + '"]'); return el ? str(el.value) : ''; };
+    var d = { name: get('name'), rank: get('rank'), car: get('car'), plate: get('plate'), phone: get('phone'), ext: get('ext') };
+    if (!d.name) {
+      setSt('editSt', '이름을 넣어 주세요.', false);
+      var n = form.querySelector('[name="name"]'); if (n) n.focus();
+      return;
+    }
+    if (state.busy) return;
+    state.busy = true;
+    var btn = $('#editSaveBtn'); if (btn) btn.disabled = true;
+    setSt('editSt', '시트에 저장하는 중…', true);
+    var payload = {
+      action: 'update', token: cur.token,
+      origNo: cur.row.no, origName: cur.row.name, origPlate: cur.row.plate, origExt: cur.row.ext
+    };
+    Object.keys(d).forEach(function (k) { payload[k] = d[k]; });
+    apiPost(payload).then(function (j) {
+      state.busy = false;
+      applyRows(j.rows);
+      var upd = j.updated || null;
+      closeModal();
+      if (upd) flashRow(rowKey(upd)); else renderAll();
+      toast('수정했습니다 · ' + (upd ? upd.name : d.name) +
+        ' (내선 ' + ((upd ? upd.ext : cleanExt(d.ext)) || '—') + ')');
+    })['catch'](function (e) {
+      state.busy = false;
+      if (btn) btn.disabled = false;
+      setSt('editSt', (e && e.message) || '수정하지 못했습니다.', false);
+    });
+  }
+  /* 저장·추가한 줄을 잠시 노랗게 표시하고 화면 안으로 데려온다. */
+  function flashRow(key) {
+    state.highlight = key || '';
+    renderAll();
+    if (!state.highlight) return;
+    var k = state.highlight;
+    setTimeout(function () {
+      if (state.highlight === k) { state.highlight = ''; renderList(); }
+    }, 6000);
+    var first = document.querySelector('.tbl tr.hl, .mcard.hl');
+    if (first && first.scrollIntoView) { try { first.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { } }
+  }
+
   /* ------------------------------------------------ 신규 추가 ------------------------------------------------ */
   function submitAdd(form) {
     var get = function (n) { var el = form.querySelector('[name="' + n + '"]'); return el ? str(el.value) : ''; };
@@ -753,24 +886,16 @@
       state.busy = false;
       if (btn) btn.disabled = false;
       applyRows(j.rows);
-      state.highlight = '';
+      var key = '';
       for (var i = 0; i < state.rows.length; i++) {
         if (state.rows[i].name === data.name && state.rows[i].plate === data.plate && state.rows[i].ext === cleanExt(data.ext)) {
-          state.highlight = rowKey(state.rows[i]);
+          key = rowKey(state.rows[i]);
           break;
         }
       }
       form.reset();
       setSt('addSt', '', true);
-      renderAll();
-      if (state.highlight) {
-        var hlKey = state.highlight;
-        setTimeout(function () {
-          if (state.highlight === hlKey) { state.highlight = ''; renderList(); }
-        }, 6000);
-        var first = document.querySelector('.tbl tr.hl, .mcard.hl');
-        if (first && first.scrollIntoView) { try { first.scrollIntoView({ block: 'center', behavior: 'smooth' }); } catch (e) { } }
-      }
+      flashRow(key);
       toast(data.name + ' 님을 추가했습니다 · 내선번호 순으로 정렬');
     })['catch'](function (e) {
       state.busy = false;
@@ -840,6 +965,17 @@
         renderAll();
         break;
       case 'copy': copyText(btn.getAttribute('data-copy')); break;
+      case 'edit': {
+        /* 사람 줄·카드를 누르면 수정. tel: 링크·복사·삭제 버튼은 원래 동작 그대로 둔다. */
+        var link = e.target.closest ? e.target.closest('a') : null;
+        if (link) break;
+        startEdit(findRowByKey(btn.getAttribute('data-key')));
+        break;
+      }
+      case 'edit-auth-ok': {
+        if (state.editRow) doEditAuth(state.editRow);
+        break;
+      }
       case 'del': {
         var key = btn.getAttribute('data-key');
         var row = findRowByKey(key);
@@ -918,9 +1054,13 @@
     }
   }
   function onSubmit(e) {
-    if (e.target && e.target.id === 'addForm') {
+    if (!e.target) return;
+    if (e.target.id === 'addForm') {
       e.preventDefault();
       submitAdd(e.target);
+    } else if (e.target.id === 'editForm') {
+      e.preventDefault();
+      submitEdit(e.target);
     }
   }
 
@@ -946,6 +1086,12 @@
     document.addEventListener('afterprint', onAfterPrint);
     document.addEventListener('keydown', function (e) {
       if (e.key === 'Escape') closeModal();
+      /* 키보드로도 사람을 눌러 수정할 수 있게 (줄·카드에 초점을 두고 Enter) */
+      if (e.key === 'Enter' && e.target && e.target.closest && e.target.getAttribute &&
+          e.target.getAttribute('data-act') === 'edit') {
+        e.preventDefault();
+        startEdit(findRowByKey(e.target.getAttribute('data-key')));
+      }
     });
 
     renderAll();

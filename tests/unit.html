@@ -164,6 +164,18 @@ window.MCS_TEST_ROWS = [
       eq('조회 결과가 걸러져도 목록은 가림', document.querySelector('.tbl tbody tr .c-ph .masked').textContent, '010-****-****');
       t('조회 결과 목록에는 tel: 링크 없음', !document.querySelector('.tbl tbody tr .c-ph a'));
 
+      /* ---- 조회 결과 카드: 전화 링크·복사 버튼은 수정 창을 열지 않는다 ---- */
+      var tel = document.querySelector('#qOut .big.ph a');
+      tel.addEventListener('click', function (ev) { ev.preventDefault(); });
+      tel.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      t('전화 링크를 눌러도 수정 창이 열리지 않음', document.getElementById('mask').hidden);
+      document.querySelector('#qOut .big.ext .copy').click();
+      t('복사 버튼을 눌러도 수정 창이 열리지 않음', document.getElementById('mask').hidden);
+      document.querySelector('#qOut .hit-meta').click();
+      t('조회 결과 카드를 누르면 관리자 확인부터', !!document.getElementById('editPw') && !document.getElementById('editForm'));
+      document.querySelector('#modal [data-act="modal-close"]').click();
+      t('관리자 확인 창 닫힘', document.getElementById('mask').hidden);
+
       /* 이름으로 찾으면 핸드폰번호는 가림 */
       q.value = '서석쉬';
       q.dispatchEvent(new Event('input', { bubbles: true }));
@@ -224,6 +236,43 @@ window.MCS_TEST_ROWS = [
       M.renderAll();
       eq('관리자면 삭제 버튼 7개', document.querySelectorAll('.tbl tbody .x').length, 7);
       t('관리자면 관리 열 있음', !!document.querySelector('.tbl thead .c-del'));
+
+      /* ---- 수정: 관리자는 사람을 누르면 수정 창이 바로 열린다 ---- */
+      t('표 줄이 눌러서 수정(edit)으로 표시됨', !!document.querySelector('.tbl tbody tr[data-act="edit"]'));
+      t('카드도 눌러서 수정으로 표시됨', !!document.querySelector('.mcard[data-act="edit"]'));
+      document.querySelectorAll('.tbl tbody tr')[0].querySelector('.c-nm b').click();
+      t('관리자: 사람을 누르면 수정 창이 열림', !document.getElementById('mask').hidden && !!document.getElementById('editForm'));
+      eq('수정 창에 기존 이름', (document.getElementById('ed_name') || {}).value, '가나다');
+      eq('수정 창에 기존 직급', (document.getElementById('ed_rank') || {}).value, '교장');
+      eq('수정 창에 기존 차종', (document.getElementById('ed_car') || {}).value, '그랜저');
+      eq('수정 창에 기존 차량번호', (document.getElementById('ed_plate') || {}).value, '111가1111');
+      eq('수정 창에 기존 내선', (document.getElementById('ed_ext') || {}).value, '3000');
+      eq('관리자면 수정 창에 핸드폰번호 그대로', (document.getElementById('ed_phone') || {}).value, '010-1111-1111');
+      /* 이름을 비우면 서버로 보내지 않고 안내 */
+      document.getElementById('ed_name').value = '   ';
+      document.getElementById('editForm').dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      eq('이름 없이 저장하면 안내', document.getElementById('editSt').textContent, '이름을 넣어 주세요.');
+      t('이름 없이 저장해도 창은 열려 있음', !document.getElementById('mask').hidden);
+      document.querySelector('#modal [data-act="modal-close"]').click();
+      t('수정 창 닫힘', document.getElementById('mask').hidden);
+
+      /* ---- 수정: 조회용이 사람을 누르면 먼저 관리자 비밀번호 ---- */
+      M.state.role = 'viewer';
+      M.renderAll();
+      document.querySelectorAll('.tbl tbody tr')[1].querySelector('.c-nm b').click();
+      t('조회용: 사람을 누르면 관리자 비밀번호부터', !!document.getElementById('editPw') && !document.getElementById('editForm'));
+      t('조회용: 확인 전에는 핸드폰번호 칸이 없음', !document.getElementById('ed_phone'));
+      document.querySelector('[data-act="edit-auth-ok"]').click();
+      eq('비밀번호 없이 확인하면 안내', document.getElementById('editAuthSt').textContent, '관리자 비밀번호를 넣어 주세요.');
+      document.querySelector('#modal [data-act="modal-close"]').click();
+      t('관리자 확인 창 닫힘', document.getElementById('mask').hidden);
+
+      /* ---- 삭제 버튼은 그대로 삭제 창 ---- */
+      M.state.role = 'admin';
+      M.renderAll();
+      document.querySelectorAll('.tbl tbody tr .x')[0].click();
+      t('삭제 버튼은 삭제 창을 연다', !!document.getElementById('delPw') && !document.getElementById('editForm'));
+      document.querySelector('#modal [data-act="modal-close"]').click();
 
       /* 비밀번호를 모르는 예전 서버(role 없음)에서는 삭제 버튼을 그대로 보여 준다 */
       M.state.role = '';

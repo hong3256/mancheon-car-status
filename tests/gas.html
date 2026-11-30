@@ -122,6 +122,10 @@ var Logger = { log: function () { } };
     if (last < 3) return [];
     return SHEET.getRange(3, 1, last - 2, 7).getValues();
   }
+  function sheetFind(name) {   /* 시트에서 이름으로 그 줄 찾기 */
+    var hit = sheetRows().filter(function (r) { return String(r[1] || '').trim() === name; });
+    return hit.length ? hit[0] : [];
+  }
   function seqOk() {
     var rows = sheetRows().filter(function (r) { return String(r[1] || '').trim() !== ''; });
     for (var i = 0; i < rows.length; i++) if (Number(rows[i][0]) !== i + 1) return false;
@@ -205,6 +209,70 @@ var Logger = { log: function () { } };
     /* --- 없는 사람 삭제 --- */
     var delNone = callPost({ action: 'delete', token: ADMIN, no: 99, name: '없는사람', plate: '', ext: '' });
     t('없는 사람 삭제는 안내', delNone.ok === false && /찾지 못했습니다/.test(delNone.error), JSON.stringify(delNone));
+
+    /* --- 수정: 조회용 비밀번호는 거부 --- */
+    var upViewer = callPost({
+      action: 'update', token: VIEW, origNo: 7, origName: '서석쉬', origPlate: '555마8119', origExt: '3103',
+      name: '서석쉬', rank: '예술팀장', car: '셀토스', plate: '555마8119', phone: '010-5555-5555', ext: '3005'
+    });
+    t('조회용 비밀번호로는 수정 불가', upViewer.ok === false && /관리자/.test(upViewer.error), JSON.stringify(upViewer));
+    eq('조회용 수정이 막히면 인원 그대로', sheetRows().length, 7);
+    eq('조회용 수정이 막히면 내선 그대로', sheetFind('서석쉬')[6], 3103);
+
+    /* --- 수정: 틀린 비밀번호 --- */
+    var upBad = callPost({ action: 'update', token: '1234', origNo: 1, origName: '가나다', name: '가나다', ext: '3000' });
+    t('틀린 비밀번호로는 수정 불가', upBad.ok === false && /비밀번호/.test(upBad.error), JSON.stringify(upBad));
+
+    /* --- 수정(관리자): 내선번호를 바꾸면 자리도 바뀐다 --- */
+    var up = callPost({
+      action: 'update', token: ADMIN, origNo: 7, origName: '서석쉬', origPlate: '555마8119', origExt: '3103',
+      name: '서석쉬', rank: '부장', car: '셀토스', plate: '555마8119', phone: '010-5555-5555', ext: '3005'
+    });
+    t('관리자 비밀번호로 수정 성공', up.ok === true, JSON.stringify(up));
+    eq('수정 후 인원 그대로', up.rows.length, 7);
+    eq('수정한 내선번호 반영', up.updated && up.updated.ext, '3005');
+    eq('바꾼 내선번호 자리로 이동(3000 다음)', up.rows[1].name, '서석쉬');
+    eq('수정한 직급 반영', up.updated && up.updated.rank, '부장');
+    eq('수정 뒤 연번 다시 매김', up.updated && up.updated.no, '2');
+    eq('수정 전 값도 돌려줌', up.before && up.before.ext, '3103');
+    t('수정 뒤에도 시트 A열 1~N', seqOk(), JSON.stringify(sheetRows().map(function (r) { return r[0]; })));
+    eq('시트에 저장된 내선번호(숫자)', sheetFind('서석쉬')[6], 3005);
+    eq('시트에 저장된 직급', sheetFind('서석쉬')[2], '부장');
+    eq('시트 첫 줄은 그대로', sheetFind('가나다')[1], '가나다');
+
+    /* --- 수정: 이름·차종·차량번호·핸드폰까지 바꾸기 --- */
+    var up2 = callPost({
+      action: 'update', token: ADMIN, origNo: 4, origName: '차카타', origPlate: '', origExt: '3120',
+      name: '차카타2', rank: '조리실무사', car: '레이', plate: '444라4444', phone: '010-4444-4444', ext: '3120'
+    });
+    t('이름·차량번호·핸드폰 수정 성공', up2.ok === true && up2.updated.name === '차카타2' && up2.updated.plate === '444라4444', JSON.stringify(up2));
+    eq('수정한 핸드폰번호 시트 반영', sheetFind('차카타2')[5], '010-4444-4444');
+    eq('수정한 차종 시트 반영', sheetFind('차카타2')[3], '레이');
+    t('옛 이름은 시트에서 사라짐', sheetRows().every(function (r) { return String(r[1]) !== '차카타'; }));
+    eq('다른 사람 핸드폰은 그대로', sheetFind('라마바')[5], '010-2222-2222');
+    eq('수정해도 인원 그대로', sheetRows().length, 7);
+
+    /* --- 수정: 같은 이름·차량번호가 다른 줄에 있으면 거부 --- */
+    var upDup = callPost({
+      action: 'update', token: ADMIN, origNo: 1, origName: '가나다', origPlate: '111가1111', origExt: '3000',
+      name: '라마바', rank: '교장', car: '그랜저', plate: '222나2222', phone: '010-1111-1111', ext: '3000'
+    });
+    t('다른 사람과 같은 이름·차량번호로는 수정 불가', upDup.ok === false && /이미/.test(upDup.error), JSON.stringify(upDup));
+    eq('거부되면 가나다 그대로', sheetFind('가나다')[1], '가나다');
+
+    /* --- 수정: 이름 없이 / 없는 사람 --- */
+    var upNoName = callPost({ action: 'update', token: ADMIN, origNo: 1, origName: '가나다', name: '   ', ext: '3000' });
+    t('이름을 비우면 수정 거부', upNoName.ok === false && /이름/.test(upNoName.error), JSON.stringify(upNoName));
+    var upNone = callPost({ action: 'update', token: ADMIN, origNo: 99, origName: '없는사람', name: '없는사람', ext: '3999' });
+    t('없는 사람 수정은 안내', upNone.ok === false && /찾지 못했습니다/.test(upNone.error), JSON.stringify(upNone));
+
+    /* --- 수정: 값을 그대로 두고 저장 --- */
+    var upSame = callPost({
+      action: 'update', token: ADMIN, origNo: 1, origName: '가나다', origPlate: '111가1111', origExt: '3000',
+      name: '가나다', rank: '교장', car: '그랜저', plate: '111가1111', phone: '010-1111-1111', ext: '3000'
+    });
+    t('값을 그대로 두고 저장해도 성공', upSame.ok === true && upSame.rows.length === 7, JSON.stringify(upSame));
+    t('그대로 저장해도 A열 1~N', seqOk(), JSON.stringify(sheetRows().map(function (r) { return r[0]; })));
 
     /* --- 내선번호 없는 사람 추가 → 맨 뒤 --- */
     var addNoExt = callPost({ action: 'add', token: VIEW, name: '무내선', rank: '전임지도자', car: '', plate: '', phone: '', ext: '' });

@@ -127,6 +127,15 @@ SHEET = makeSheet([
     if (last < 3) return [];
     return SHEET.getRange(3, 1, last - 2, 7).getValues().map(function (r) { return String(r[1]); });
   }
+  function sheetRowOf(name) {
+    var last = SHEET.getLastRow();
+    if (last < 3) return [];
+    var vals = SHEET.getRange(3, 1, last - 2, 7).getValues();
+    for (var i = 0; i < vals.length; i++) if (String(vals[i][1]) === name) return vals[i];
+    return [];
+  }
+  function sheetExt(name) { var r = sheetRowOf(name); return String(r[6] === undefined ? '' : r[6]); }
+  function sheetPhone(name) { var r = sheetRowOf(name); return String(r[5] === undefined ? '' : r[5]); }
   function rowCount() { return document.querySelectorAll('.tbl tbody tr').length; }
   function finish() {
     document.getElementById('summary').textContent = (fail ? '실패 ' + fail + '건 / ' : '모두 통과 / ') + '통과 ' + pass + '건';
@@ -184,6 +193,14 @@ SHEET = makeSheet([
       eq('차량번호 조회 결과 전화 링크', document.querySelector('#qOut .big.ph a').getAttribute('href'), 'tel:01055555555');
       eq('조회 결과 목록은 그래도 가림', document.querySelector('.tbl tbody tr .c-ph .masked').textContent, '010-****-****');
 
+      /* --- 3-0. 조회용: 전화 링크·복사 버튼은 수정 창을 열지 않는다 --- */
+      var telA = document.querySelector('#qOut .big.ph a');
+      telA.addEventListener('click', function (ev) { ev.preventDefault(); });
+      telA.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true }));
+      t('조회용: 전화 링크를 눌러도 수정 창이 열리지 않음', document.getElementById('mask').hidden);
+      document.querySelector('#qOut .big.ext .copy').click();
+      t('조회용: 복사 버튼을 눌러도 수정 창이 열리지 않음', document.getElementById('mask').hidden);
+
       /* --- 3-1. 이름으로 찾으면 핸드폰번호는 가림 --- */
       document.getElementById('q').value = '서석쉬';
       document.getElementById('q').dispatchEvent(new Event('input', { bubbles: true }));
@@ -236,6 +253,87 @@ SHEET = makeSheet([
       eq('관리자면 삭제 버튼 8개', document.querySelectorAll('.tbl tbody .x').length, 8);
       t('관리자면 조회용 표시가 사라짐', !/\(조회용\)/.test(document.getElementById('connState').textContent), document.getElementById('connState').textContent);
       eq('관리자로 연결해도 8명', rowCount(), 8);
+
+      /* --- 6-1. 관리자: 사람을 누르면 수정 창이 바로 열린다 --- */
+      document.querySelectorAll('.tbl tbody tr')[4].querySelector('.c-nm b').click();
+      return sleep(90);
+    }).then(function () {
+      t('관리자: 사람을 누르면 수정 창', !document.getElementById('mask').hidden && !!document.getElementById('editForm'));
+      eq('수정 창에 기존 이름', (document.getElementById('ed_name') || {}).value, '서석쉬');
+      eq('수정 창에 기존 직급', (document.getElementById('ed_rank') || {}).value, '예술팀장');
+      eq('수정 창에 기존 내선', (document.getElementById('ed_ext') || {}).value, '3103');
+      eq('수정 창에 기존 차량번호', (document.getElementById('ed_plate') || {}).value, '555마8119');
+      eq('수정 창에 핸드폰번호 그대로', (document.getElementById('ed_phone') || {}).value, '010-5555-5555');
+      document.getElementById('ed_ext').value = '3125';
+      document.getElementById('ed_rank').value = '부장';
+      document.querySelector('#editForm [type="submit"]').click();
+      return sleep(700);
+    }).then(function () {
+      eq('수정 후 화면 인원 그대로', rowCount(), 8);
+      eq('수정 후 시트 인원 그대로', sheetNames().length, 8);
+      eq('바꾼 내선(3125) 자리로 이동', document.querySelectorAll('.tbl tbody tr .c-ext b')[6].textContent, '3125');
+      eq('수정한 직급 표시', document.querySelectorAll('.tbl tbody tr .c-rk')[6].textContent, '부장');
+      eq('시트에 3125 저장', sheetExt('서석쉬'), '3125');
+      eq('수정하지 않은 사람 내선 그대로', sheetExt('라마바'), '3100');
+      eq('수정 후 첫 줄 그대로', document.querySelectorAll('.tbl tbody tr .c-nm b')[0].textContent, '가나다');
+      eq('수정 후 마지막은 내선 없는 사람', document.querySelectorAll('.tbl tbody tr .c-nm b')[7].textContent, '너머버');
+      t('수정 뒤 모달 닫힘', document.getElementById('mask').hidden);
+      t('수정한 줄 강조 표시', document.querySelectorAll('.tbl tbody tr.hl').length >= 1);
+
+      /* --- 6-2. 조회용으로 바꾸면: 누를 때 관리자 비밀번호부터 --- */
+      document.querySelector('[data-act="settings"]').click();
+      return sleep(90);
+    }).then(function () {
+      document.getElementById('mPw').value = VIEW;
+      document.getElementById('mUrl').value = 'https://app.test/exec';
+      document.querySelector('[data-act="cfg-apply"]').click();
+      return sleep(600);
+    }).then(function () {
+      eq('조회용으로 다시 연결', MCS.state.role, 'viewer');
+      eq('조회용이면 삭제 버튼 없음', document.querySelectorAll('.tbl tbody .x').length, 0);
+      document.querySelectorAll('.tbl tbody tr')[0].querySelector('.c-nm b').click();
+      return sleep(90);
+    }).then(function () {
+      t('조회용: 누르면 관리자 비밀번호부터', !!document.getElementById('editPw') && !document.getElementById('editForm'));
+      document.getElementById('editPw').value = '0000';
+      document.querySelector('[data-act="edit-auth-ok"]').click();
+      return sleep(600);
+    }).then(function () {
+      t('틀린 비밀번호는 확인 거부', /비밀번호/.test(document.getElementById('editAuthSt').textContent), document.getElementById('editAuthSt').textContent);
+      t('틀린 비밀번호로는 수정 창 안 열림', !document.getElementById('editForm'));
+      document.getElementById('editPw').value = VIEW;
+      document.querySelector('[data-act="edit-auth-ok"]').click();
+      return sleep(600);
+    }).then(function () {
+      t('조회용 비밀번호로는 수정 못 함', /관리자/.test(document.getElementById('editAuthSt').textContent), document.getElementById('editAuthSt').textContent);
+      t('조회용 비밀번호로도 수정 창 안 열림', !document.getElementById('editForm'));
+      document.getElementById('editPw').value = ADMIN;
+      document.querySelector('[data-act="edit-auth-ok"]').click();
+      return sleep(600);
+    }).then(function () {
+      t('관리자 비밀번호를 넣으면 수정 창', !!document.getElementById('editForm'));
+      eq('수정 창에 기존 이름', document.getElementById('ed_name').value, '가나다');
+      eq('수정 창에 핸드폰번호(관리자 확인 뒤)', document.getElementById('ed_phone').value, '010-1111-1111');
+      document.getElementById('ed_phone').value = '010-1111-9999';
+      document.querySelector('#editForm [type="submit"]').click();
+      return sleep(700);
+    }).then(function () {
+      eq('조회용이 고쳐도 인원 그대로', rowCount(), 8);
+      eq('고친 핸드폰번호 시트 반영', sheetPhone('가나다'), '010-1111-9999');
+      eq('세션은 여전히 조회용', MCS.state.role, 'viewer');
+      eq('조회용 목록은 계속 가림', document.querySelector('.tbl tbody tr .c-ph .masked').textContent, '010-****-****');
+      eq('조회용이면 삭제 버튼 여전히 없음', document.querySelectorAll('.tbl tbody .x').length, 0);
+      t('목록에 tel: 링크 없음 유지', !document.querySelector('.tbl tbody .c-ph a'));
+      document.querySelector('[data-act="settings"]').click();
+      return sleep(90);
+    }).then(function () {
+      document.getElementById('mPw').value = ADMIN;
+      document.getElementById('mUrl').value = 'https://app.test/exec';
+      document.querySelector('[data-act="cfg-apply"]').click();
+      return sleep(600);
+    }).then(function () {
+      eq('관리자로 다시 연결', MCS.state.role, 'admin');
+      eq('관리자면 삭제 버튼 8개', document.querySelectorAll('.tbl tbody .x').length, 8);
 
       /* --- 7. 삭제: 틀린 비밀번호 --- */
       var btn = document.querySelectorAll('.x')[2];

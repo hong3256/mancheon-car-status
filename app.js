@@ -54,7 +54,7 @@
     var o = null;
     try { o = JSON.parse(localStorage.getItem(CFG_KEY) || 'null'); } catch (e) { }
     if (!o || typeof o !== 'object') {
-      /* 예전 판(v1)에 저장해 둔 비밀번호는 그대로 이어받는다(주소는 기본 주소를 쓴다). */
+      /* 예전 판(v1)에 저장해 둔 주소·비밀번호는 그대로 이어받는다(다시 넣을 필요 없음). */
       try {
         var old = JSON.parse(localStorage.getItem(CFG_KEY_V1) || 'null');
         if (old && typeof old === 'object') o = old;
@@ -945,6 +945,7 @@
     load: load,
     rowKey: rowKey,
     cleanExt: cleanExt,
+    loadCfg: loadCfg,
     DEFAULT_URL: DEFAULT_URL,
     normUrl: normUrl,
     isDefaultUrl: isDefaultUrl,

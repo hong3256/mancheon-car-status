@@ -51,6 +51,17 @@ window.MCS_TEST_ROWS = [
     t('기본 주소인지 알아보기', M.isDefaultUrl(M.DEFAULT_URL), 'isDefaultUrl');
     t('다른 주소는 기본 주소가 아님', !M.isDefaultUrl('https://app.test/exec'), 'isDefaultUrl');
 
+    /* ---- 예전 판(v1)에 저장한 값 이어받기 ---- */
+    try {
+      localStorage.setItem('mancheon_car_cfg_v1', JSON.stringify({ url: 'https://old.test/exec', token: '1234' }));
+      localStorage.removeItem('mancheon_car_cfg_v2');
+      var mig = M.loadCfg();
+      eq('예전 판 비밀번호 그대로 이어받기', mig.token, '1234');
+      eq('예전 판 주소 그대로 이어받기', mig.url, 'https://old.test/exec');
+      localStorage.removeItem('mancheon_car_cfg_v1');
+      eq('저장값이 없으면 기본 주소', M.loadCfg().url, M.DEFAULT_URL);
+    } catch (e) { t('저장값 점검', false, e && e.message); }
+
     /* ---- 처음 연결 화면: 비밀번호만 넣는 카드 ---- */
     var keepCfg = M.state.cfg;
     M.state.cfg = { url: M.DEFAULT_URL, token: '' };

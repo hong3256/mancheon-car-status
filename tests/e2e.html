@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>차량현황 앱 — 처음부터 끝까지 점검</title>
+<link rel="stylesheet" href="../styles.css">
+<style>
+  #results{padding:16px 18px; font-family:Menlo,Consolas,monospace; font-size:12.5px; line-height:1.7; background:#fff}
+  .pass{color:#1b5e20}
+  .fail{color:#b3261e; font-weight:800}
+  h2{font-family:sans-serif; margin:0 0 6px; font-size:16px}
+  #app{position:absolute; left:-9999px; top:0; width:1120px}
+</style>
+</head>
+<body>
+<h2 id="summary">점검 중…</h2>
+<div id="results"></div>
+<div id="app"></div>
+
+<script>
+/* ---------- 1) 구글 Apps Script 흉내내기 (시트 = 메모리) ---------- */
+var SHEET = null;
+function makeSheet(data) {
+  var sh = { data: data };
+  sh.getLastRow = function () {
+    for (var r = sh.data.length - 1; r >= 0; r--) {
+      var row = sh.data[r] || [];
+      for (var c = 0; c < row.length; c++) {
+        if (String(row[c] === null || row[c] === undefined ? '' : row[c]).trim() !== '') return r + 1;
+      }
+    }
+    return 0;
+  };
+  sh.getRange = function (row, col, numRows, numCols) {
+    numRows = numRows || 1; numCols = numCols || 1;
+    return {
+      getValues: function () {
+        var out = [];
+        for (var i = 0; i < numRows; i++) {
+          var src = sh.data[row - 1 + i] || [], line = [];
+          for (var j = 0; j < numCols; j++) { var v = src[col - 1 + j]; line.push(v === undefined ? '' : v); }
+          out.push(line);
+        }
+        return out;
+      },
+      setValues: function (vals) {
+        for (var i = 0; i < vals.length; i++) {
+          var rIdx = row - 1 + i;
+          while (sh.data.length <= rIdx) sh.data.push([]);
+          var dest = sh.data[rIdx];
+          for (var j = 0; j < vals[i].length; j++) {
+            while (dest.length < col - 1 + j) dest.push('');
+            dest[col - 1 + j] = vals[i][j];
+          }
+        }
+      }
+    };
+  };
+  return sh;
+}
+var SpreadsheetApp = { openById: function () { return { getSheetByName: function () { return SHEET; } }; } };
+var ContentService = {
+  MimeType: { JSON: 'json' },
+  createTextOutput: function (t) { return { setMimeType: function () { return this; }, getContent: function () { return t; } }; }
+};
+var LockService = { getScriptLock: function () { return { waitLock: function () { }, releaseLock: function () { } }; } };
+var Logger = { log: function () { } };
+
+SHEET = makeSheet([
+  ['만천초등학교 직원 차량 현황', '', '', '', '', '', ''],
+  ['', '이름', '', '차종', '차량번호', '핸드폰번호', '사무실내선번호'],
+  [1, '가나다', '교장', '그랜저', '111가1111', '010-1111-1111', 3000],
+  [2, '라마바', '교감', '아우디A6', '222나2222', '010-2222-2222', 3100],
+  [3, '사아자', '교무부장', '그랜저HG', '185주3591', '010-7767-7069', 3102],
+  [4, '차카타', '조리실무사', '', '', '', 3120],
+  [5, '파하거', '조리실무사', 'K5', '54어2282', '010-2344-8692', 3120],
+  [6, '너머버', '전임지도자', '산타페', '229버6116', '010-4509-2918', ''],
+  [7, '서석쉬', '예술팀장', '셀토스', '555마8119', '010-5555-5555', 3103]
+]);
+</script>
+<script src="tmp-gas.js"></script>
+<script>
+/* ---------- 2) 서버 주소를 흉내: fetch 를 가로채 doGet/doPost 로 넘긴다 ---------- */
+(function () {
+  var realFetch = window.fetch;
+  window.fetch = function (url, opts) {
+    var u = String(url);
+    opts = opts || {};
+    var content;
+    try {
+      if (u.indexOf('https://app.test/exec') === 0) {
+        if (opts.method === 'POST') {
+          content = doPost({ postData: { contents: opts.body } }).getContent();
+        } else {
+          var qs = u.split('?')[1] || '';
+          var param = {};
+          qs.split('&').forEach(function (kv) {
+            if (!kv) return;
+            var i = kv.indexOf('=');
+            param[decodeURIComponent(kv.slice(0, i))] = decodeURIComponent(kv.slice(i + 1));
+          });
+          content = doGet({ parameter: param }).getContent();
+        }
+        return Promise.resolve({ ok: true, status: 200, text: function () { return Promise.resolve(content); } });
+      }
+    } catch (e) {
+      return Promise.reject(e);
+    }
+    return realFetch.apply(window, arguments);
+  };
+})();
+</script>
+<script src="../app.js"></script>
+
+<script>
+/* ---------- 3) 화면을 실제로 눌러 가며 점검 ---------- */
+(function () {
+  var pass = 0, fail = 0, lines = [];
+  function t(name, cond, extra) {
+    if (cond) { pass++; lines.push('<div class="pass">✓ ' + name + '</div>'); }
+    else { fail++; lines.push('<div class="fail">✗ ' + name + (extra ? ' — ' + extra : '') + '</div>'); }
+  }
+  function eq(name, a, b) { t(name, String(a) === String(b), '기대=' + b + ' 실제=' + a); }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+  function sheetNames() {
+    var last = SHEET.getLastRow();
+    if (last < 3) return [];
+    return SHEET.getRange(3, 1, last - 2, 7).getValues().map(function (r) { return String(r[1]); });
+  }
+  function rowCount() { return document.querySelectorAll('.tbl tbody tr').length; }
+  function finish() {
+    document.getElementById('summary').textContent = (fail ? '실패 ' + fail + '건 / ' : '모두 통과 / ') + '통과 ' + pass + '건';
+    document.getElementById('summary').className = fail ? 'fail' : 'pass';
+    document.getElementById('results').innerHTML = lines.join('');
+    document.title = (fail ? 'FAIL ' : 'PASS ') + pass + '/' + (pass + fail);
+  }
+
+  var PW = (typeof CONFIG !== 'undefined' && CONFIG.PASSWORD) ? CONFIG.PASSWORD : '';
+
+  function run() {
+    var M = window.MCS;
+
+    /* --- 1. 연결 전 화면 --- */
+    t('처음에는 연결 설정을 요구', !document.getElementById('setupCard').hidden);
+    eq('연결 전에는 목록이 비어 안내', document.querySelector('#listBody .empty') ? 'ok' : 'none', 'ok');
+
+    /* --- 2. 연결(주소+비밀번호) → 명단 불러오기 --- */
+    document.getElementById('cfgUrl').value = 'https://app.test/exec';
+    document.getElementById('cfgPw').value = PW;
+    document.querySelector('[data-act="cfg-save"]').click();
+    return sleep(400).then(function () {
+      eq('연결하면 명단 7명', rowCount(), 7);
+      eq('연결되면 설정 카드가 사라짐', document.getElementById('setupCard').hidden, 'true');
+      t('연결 상태 표시', /연결됨/.test(document.getElementById('connState').textContent), document.getElementById('connState').textContent);
+      eq('첫 줄은 내선 3000', document.querySelector('.tbl tbody tr .c-ext b').textContent, '3000');
+      eq('마지막 줄은 내선 없는 사람', document.querySelectorAll('.tbl tbody tr .c-nm b')[6].textContent, '너머버');
+
+      /* --- 3. 차량번호 4자리 조회 --- */
+      var q = document.getElementById('q');
+      q.value = '8119';
+      q.dispatchEvent(new Event('input', { bubbles: true }));
+      return sleep(240);
+    }).then(function () {
+      eq('8119 → 1명', document.querySelectorAll('#qOut .hit').length, 1);
+      eq('조회 결과 이름', document.querySelector('#qOut .hit-name').textContent, '서석쉬');
+      eq('조회 결과 내선', document.querySelector('#qOut .big.ext b').textContent, '3103');
+      eq('조회 결과 전화 링크', document.querySelector('#qOut .big.ph a').getAttribute('href'), 'tel:01055555555');
+
+      /* --- 4. 신규 입력 → 시트 저장·정렬 --- */
+      document.querySelector('[data-act="q-clear"]').click();
+      document.querySelector('[data-act="add-toggle"]').click();
+      return sleep(80);
+    }).then(function () {
+      var f = document.getElementById('addForm');
+      f.querySelector('[name="name"]').value = '이오이';
+      f.querySelector('[name="rank"]').value = '교사';
+      f.querySelector('[name="car"]').value = '모닝';
+      f.querySelector('[name="plate"]').value = '777하7777';
+      f.querySelector('[name="phone"]').value = '01077778888';
+      f.querySelector('[name="ext"]').value = '3101';
+      document.getElementById('addBtn').click();
+      return sleep(500);
+    }).then(function () {
+      eq('추가 후 화면 인원', rowCount(), 8);
+      eq('시트에 저장된 인원', sheetNames().length, 8);
+      t('시트에 이름 저장', sheetNames().indexOf('이오이') >= 0, sheetNames().join(','));
+      eq('3101은 3100과 3102 사이', document.querySelectorAll('.tbl tbody tr .c-nm b')[2].textContent, '이오이');
+      eq('추가한 사람 강조 표시', document.querySelectorAll('.tbl tbody tr.hl').length, 1);
+      eq('입력 폼이 비워짐', document.getElementById('addForm').querySelector('[name="name"]').value, '');
+      var extCell = document.querySelectorAll('.tbl tbody tr .c-ext b')[2].textContent;
+      eq('시트 내선번호 3101 표시', extCell, '3101');
+
+      /* --- 5. 새로고침해도 자동 정렬 유지 --- */
+      document.querySelector('[data-act="reload"]').click();
+      return sleep(400);
+    }).then(function () {
+      eq('다시 불러와도 8명', rowCount(), 8);
+      eq('다시 불러와도 순서 유지', document.querySelectorAll('.tbl tbody tr .c-nm b')[2].textContent, '이오이');
+
+      /* --- 6. 삭제: 틀린 비밀번호 --- */
+      var btn = document.querySelectorAll('.x')[2];
+      btn.click();
+      return sleep(100);
+    }).then(function () {
+      document.getElementById('delPw').value = '0000';
+      document.querySelector('[data-act="del-ok"]').click();
+      return sleep(500);
+    }).then(function () {
+      t('틀린 비밀번호는 거부', /비밀번호/.test(document.getElementById('delSt').textContent), document.getElementById('delSt').textContent);
+      eq('거부되면 인원 그대로', sheetNames().length, 8);
+
+      /* --- 7. 삭제: 맞는 비밀번호 --- */
+      document.getElementById('delPw').value = PW;
+      document.querySelector('[data-act="del-ok"]').click();
+      return sleep(600);
+    }).then(function () {
+      eq('삭제 후 화면 인원', rowCount(), 7);
+      eq('삭제 후 시트 인원', sheetNames().length, 7);
+      t('시트에서 사라짐', sheetNames().indexOf('이오이') < 0, sheetNames().join(','));
+      eq('삭제 후 순서(3102가 세 번째)', document.querySelectorAll('.tbl tbody tr .c-nm b')[2].textContent, '사아자');
+      t('삭제 후 모달 닫힘', document.getElementById('mask').hidden);
+      /* 연번이 1~N 으로 다시 매겨졌는지 */
+      var first = document.querySelector('.tbl tbody tr .c-no').textContent;
+      eq('첫 줄 연번 1', first, '1');
+
+      /* --- 8. 없는 번호로 찾기 --- */
+      var q2 = document.getElementById('q');
+      q2.value = '9999';
+      q2.dispatchEvent(new Event('input', { bubbles: true }));
+      return sleep(240);
+    }).then(function () {
+      t('없는 번호는 안내', !!document.querySelector('#qOut .q-empty'), document.getElementById('qOut').textContent.slice(0, 60));
+      finish();
+    })['catch'](function (e) {
+      t('점검 중 오류', false, e && (e.message + ' @ ' + String(e.stack || '').split('\n')[1]));
+      finish();
+    });
+  }
+
+  if (typeof doGet !== 'function') {
+    t('Apps Script 파일이 준비되지 않음', false, 'tests/tmp-gas.js 없음 — car-status-apps-script.txt 를 복사해 주세요.');
+    finish();
+  } else {
+    setTimeout(function () { run(); }, 150);
+  }
+})();
+</script>
+</body>
+</html>

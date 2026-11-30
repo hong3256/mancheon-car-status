@@ -3,7 +3,7 @@
    · 화면 파일(styles.css·app.js·아이콘)은 캐시 우선(stale-while-revalidate).
    · 교직원 명단은 캐시에 저장하지 않는다(불러올 때마다 Apps Script에서 받아온다).
 */
-var CACHE = 'mancheon-car-v2';
+var CACHE = 'mancheon-car-v3';
 var SHELL = new URL('./index.html', self.location.href).href;
 var CORE = [
   './',
@@ -21,9 +21,12 @@ var CORE = [
 self.addEventListener('install', function (event) {
   event.waitUntil(
     caches.open(CACHE).then(function (cache) {
-      return cache.addAll(CORE)['catch'](function () {
-        return Promise.all(CORE.map(function (url) { return cache.add(url)['catch'](function () { }); }));
-      });
+      /* 브라우저 HTTP 캐시에 남은 옛 파일을 쓰지 않도록 cache:'reload' 로 새로 받아 둔다. */
+      return Promise.all(CORE.map(function (url) {
+        return fetch(new Request(url, { cache: 'reload' })).then(function (res) {
+          if (res && (res.ok || res.type === 'opaque')) return cache.put(url, res);
+        })['catch'](function () { });
+      }));
     }).then(function () { return self.skipWaiting(); })
   );
 });

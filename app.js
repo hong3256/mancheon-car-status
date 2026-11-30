@@ -21,6 +21,7 @@
   var state = {
     cfg: null,
     rows: [],
+    role: '',          /* '' 모름 / 'viewer' 조회용(삭제 불가) / 'admin' 관리자 */
     loading: false,
     loaded: false,
     loadedAt: '',
@@ -152,6 +153,24 @@
     return str(v) || d;
   }
   function telHref(v) { var d = digits(v); return d ? 'tel:' + d : ''; }
+  /* 핸드폰번호 가림 — 앞 3자리만 남기고 나머지는 * (예: 010-****-****) */
+  function maskPhone(v) {
+    var d = digits(v);
+    if (!d) return str(v) ? '가림' : '';
+    var f = fmtPhone(v);
+    var keep = d.length >= 9 ? 3 : Math.max(2, d.length - 4);
+    var seen = 0;
+    return String(f).replace(/[0-9]/g, function (c) {
+      seen++;
+      return seen <= keep ? c : '*';
+    });
+  }
+  /* 차량번호 조회인가 — 숫자만 4자리 이상(예: 8119)일 때만. 이름·직급으로 찾을 때는 아니다. */
+  function isPlateQuery(q) {
+    return /^[0-9]{4,}$/.test(str(q).replace(/[\s\-]/g, ''));
+  }
+  /* 삭제 버튼을 보여 줄 사람인가 — 조회용 비밀번호로 들어왔으면 숨긴다(서버에서도 막는다). */
+  function canDelete() { return state.role !== 'viewer'; }
   function rowKey(r) { return [r.no, r.name, r.plate, r.ext].join('|'); }
 
   /* ------------------------------------------------ 시트(Apps Script) 통신 ------------------------------------------------ */
@@ -247,6 +266,7 @@
     state.error = '';
     renderStatus(); renderList();
     return apiGet('list').then(function (j) {
+      state.role = str(j.role);
       applyRows(j.rows);
       state.loading = false;
       renderAll();
@@ -282,7 +302,7 @@
       '  <section class="card find" id="findCard">' +
       '    <div class="find-h">' +
       '      <label for="q">차량번호 뒤 4자리</label>' +
-      '      <span class="hint">숫자 4자리를 넣으면 바로 찾아집니다</span>' +
+      '      <span class="hint">숫자 4자리를 넣으면 담당자와 핸드폰번호가 나옵니다</span>' +
       '      <span class="spacer"></span>' +
       '      <button type="button" class="btn sm ghost" data-act="q-clear" id="qClear" hidden>지우기</button>' +
       '    </div>' +
@@ -338,10 +358,11 @@
       '<div class="setup-body">' +
       '  <h2>🔑 비밀번호만 넣어 주세요</h2>' +
       '  <p class="lead">교직원 명단은 <b>학교 구글 시트</b>에만 있습니다. 아래에 <b>비밀번호</b>를 넣고 <b>불러오기</b>를 누르면 명단이 나옵니다. ' +
-      '      비밀번호는 <b>이 기기의 브라우저에만</b> 저장되고, 인터넷에 공개되지 않습니다.</p>' +
+      '      비밀번호는 <b>이 기기의 브라우저에만</b> 저장되고, 인터넷에 공개되지 않습니다. ' +
+      '      목록 조회와 신규 추가는 <b>조회용 비밀번호</b>로도 할 수 있고, 삭제는 <b>관리자 비밀번호</b>가 있어야 됩니다.</p>' +
       '  <div class="setup-grid">' +
       '    <label>비밀번호' +
-      '      <input id="cfgPw" type="password" inputmode="numeric" autocomplete="off" placeholder="시트에 설정한 비밀번호" value="' + esc(state.cfg.token) + '">' +
+      '      <input id="cfgPw" type="password" inputmode="numeric" autocomplete="off" placeholder="조회용·관리자 비밀번호" value="' + esc(state.cfg.token) + '">' +
       '    </label>' +
       '  </div>' +
       '  <div class="st' + (state.error ? ' err' : '') + '" id="setupSt">' + esc(state.error) + '</div>' +
@@ -377,7 +398,7 @@
     if (state.error) { t = '불러오기 실패 — 아래 안내를 확인해 주세요'; cls = 'err'; }
     else if (state.loading) { t = '구글 시트에서 불러오는 중…'; cls = 'busy'; }
     else if (isConnected() && state.loaded) {
-      t = '구글 시트 연결됨 · ' + state.rows.length + '명 · ' + timeLabel(state.loadedAt) + ' 기준';
+      t = '구글 시트 연결됨' + (state.role === 'viewer' ? ' (조회용)' : '') + ' · ' + state.rows.length + '명 · ' + timeLabel(state.loadedAt) + ' 기준';
       cls = 'ok';
     } else if (isConnected()) { t = '연결 정보 있음 — 새로고침을 눌러 주세요'; }
     el.textContent = t;
@@ -426,6 +447,16 @@
   function hitHTML(r) {
     var q = state.q;
     var ph = str(r.phone);
+    var byPlate = isPlateQuery(q);   /* 차량번호 4자리로 찾았을 때만 핸드폰번호를 보여 준다 */
+    var phoneBox;
+    if (!ph || !telHref(ph)) {
+      phoneBox = '<b class="none">—</b>';
+    } else if (byPlate) {
+      phoneBox = '<a href="' + esc(telHref(ph)) + '">' + esc(fmtPhone(ph)) + '</a>';
+    } else {
+      phoneBox = '<b class="masked">' + esc(maskPhone(ph)) + '</b>' +
+        '<span class="ph-hint">차량번호 4자리로 조회하면 표시됩니다</span>';
+    }
     return '' +
       '<div class="hit">' +
       '  <div class="hit-top">' +
@@ -440,9 +471,7 @@
       '    </div>' +
       '    <div class="big ph">' +
       '      <span class="lbl">핸드폰</span>' +
-      (ph && telHref(ph)
-        ? '<a href="' + esc(telHref(ph)) + '">' + esc(fmtPhone(ph)) + '</a>'
-        : '<b class="none">—</b>') +
+      phoneBox +
       '    </div>' +
       '  </div>' +
       '  <div class="hit-meta">' +
@@ -457,7 +486,7 @@
     var body = $('#listBody');
     if (!body) return;
     var sub = $('#listSub');
-    if (sub) sub.textContent = state.q ? '검색 결과' : '사무실 내선번호 순';
+    if (sub) sub.textContent = (state.q ? '검색 결과' : '사무실 내선번호 순') + ' · 핸드폰번호 가림';
 
     if (!isConnected()) {
       body.innerHTML = '<div class="empty"><h3>아직 시트에 연결하지 않았습니다</h3>' +
@@ -487,7 +516,7 @@
     if (head) {
       head.innerHTML = '<div class="ph-org">만천초등학교</div>' +
         '<h2>직원 차량 현황</h2>' +
-        '<div class="ph-meta">사무실 내선번호 순 · ' + state.rows.length + '명 · ' + printDateLabel() + '</div>';
+        '<div class="ph-meta">사무실 내선번호 순 · ' + state.rows.length + '명 · 핸드폰번호 가림 · ' + printDateLabel() + '</div>';
     }
   }
   function printDateLabel() {
@@ -496,10 +525,11 @@
   }
   function tableHTML(rows) {
     var q = state.q;
+    var del = canDelete();
     return '<div class="scroll"><table class="tbl">' +
       '<thead><tr>' +
       '<th class="c-no">연번</th><th class="c-nm">이름</th><th class="c-rk">직급</th><th class="c-car">차종</th>' +
-      '<th class="c-plate">차량번호</th><th class="c-ph">핸드폰번호</th><th class="c-ext">사무실 내선</th><th class="c-del no-print">관리</th>' +
+      '<th class="c-plate">차량번호</th><th class="c-ph">핸드폰번호</th><th class="c-ext">사무실 내선</th>' + (del ? '<th class="c-del no-print">관리</th>' : '') +
       '</tr></thead><tbody>' +
       rows.map(function (r, i) {
         var ph = str(r.phone);
@@ -510,15 +540,16 @@
           '<td class="c-rk">' + esc(r.rank) + '</td>' +
           '<td class="c-car">' + esc(r.car) + '</td>' +
           '<td class="c-plate">' + markDigits(r.plate, q) + '</td>' +
-          '<td class="c-ph">' + (ph && telHref(ph) ? '<a href="' + esc(telHref(ph)) + '">' + esc(fmtPhone(ph)) + '</a>' : '') + '</td>' +
+          '<td class="c-ph">' + (ph ? '<span class="masked">' + esc(maskPhone(ph)) + '</span>' : '') + '</td>' +
           '<td class="c-ext"><b>' + esc(r.ext) + '</b></td>' +
-          '<td class="c-del no-print"><button type="button" class="x" data-act="del" data-key="' + esc(rowKey(r)) + '" title="관리자만 삭제할 수 있습니다">🗑</button></td>' +
+          (del ? '<td class="c-del no-print"><button type="button" class="x" data-act="del" data-key="' + esc(rowKey(r)) + '" title="관리자만 삭제할 수 있습니다">🗑</button></td>' : '') +
           '</tr>';
       }).join('') +
       '</tbody></table></div>';
   }
   function cardsHTML(rows) {
     var q = state.q;
+    var del = canDelete();
     return '<div class="cards">' + rows.map(function (r, i) {
       var ph = str(r.phone);
       var hl = state.highlight && state.highlight === rowKey(r) ? ' hl' : '';
@@ -535,11 +566,11 @@
         '<span class="m-plate">' + markDigits(r.plate || '차량번호 —', q) + '</span>' +
         '</div>' +
         '<div class="m3">' +
-        (ph && telHref(ph)
-          ? '<a class="tel" href="' + esc(telHref(ph)) + '">📞 ' + esc(fmtPhone(ph)) + '</a>'
+        (ph
+          ? '<span class="tel masked">' + esc(maskPhone(ph)) + '</span>'
           : '<span class="tel none">핸드폰번호 없음</span>') +
         '<span class="spacer"></span>' +
-        '<button type="button" class="x" data-act="del" data-key="' + esc(rowKey(r)) + '">🗑</button>' +
+        (del ? '<button type="button" class="x" data-act="del" data-key="' + esc(rowKey(r)) + '">🗑</button>' : '') +
         '</div>' +
         '</div>';
     }).join('') + '</div>';
@@ -605,7 +636,7 @@
       '  <p>명단은 <b>만천초등학교 차량 현황</b> 구글 시트에 있고, Apps Script를 통해 <b>비밀번호</b>로만 열립니다. ' +
       '      비밀번호는 <b>이 기기의 브라우저에만</b> 저장됩니다.</p>' +
       '  <label for="mPw">비밀번호</label>' +
-      '  <input id="mPw" type="password" inputmode="numeric" autocomplete="off" placeholder="시트에 설정한 비밀번호" value="' + esc(state.cfg.token) + '">' +
+      '  <input id="mPw" type="password" inputmode="numeric" autocomplete="off" placeholder="조회용·관리자 비밀번호" value="' + esc(state.cfg.token) + '">' +
       '  <details class="adv">' +
       '    <summary>고급 설정 — 주소 바꾸기</summary>' +
       '    <label for="mUrl">Apps Script 웹앱 주소 (/exec)</label>' +
@@ -758,7 +789,7 @@
     var head = $('#printHead');
     if (head && !head.innerHTML) {
       head.innerHTML = '<div class="ph-org">만천초등학교</div><h2>직원 차량 현황</h2>' +
-        '<div class="ph-meta">사무실 내선번호 순 · ' + state.rows.length + '명 · ' + printDateLabel() + '</div>';
+        '<div class="ph-meta">사무실 내선번호 순 · ' + state.rows.length + '명 · 핸드폰번호 가림 · ' + printDateLabel() + '</div>';
     }
     renderList();
   }
@@ -838,7 +869,8 @@
         var keep = state.cfg;
         state.cfg = { url: s.url, token: s.token };
         apiGet('ping').then(function (j) {
-          setSt('mSt', '연결되었습니다 · 명단 ' + (j.count != null ? j.count + '명' : '확인됨'), true);
+          var who = j.role === 'viewer' ? ' · 조회용(삭제 불가)' : (j.role === 'admin' ? ' · 관리자' : '');
+          setSt('mSt', '연결되었습니다' + who + ' · 명단 ' + (j.count != null ? j.count + '명' : '확인됨'), true);
           state.cfg = keep;
         })['catch'](function (e) {
           state.cfg = keep;
@@ -861,7 +893,7 @@
       }
       case 'cfg-forget': {
         state.cfg = { url: DEFAULT_URL, token: '' }; saveCfg();
-        state.rows = []; state.loaded = false; state.error = ''; state.q = '';
+        state.rows = []; state.loaded = false; state.error = ''; state.q = ''; state.role = '';
         var q3 = $('#q'); if (q3) q3.value = '';
         closeModal(); renderAll();
         toast('연결 정보를 지웠습니다');
@@ -902,6 +934,7 @@
       applyRows(window.MCS_TEST_ROWS);
     }
     state.cfg = state.cfg || loadCfg();
+    if (window.MCS_TEST_ROLE) state.role = String(window.MCS_TEST_ROLE);   /* 테스트용 */
     loadUi();
     app.innerHTML = shellHTML();
 
@@ -937,6 +970,9 @@
     searchRows: searchRows,
     matchRow: matchRow,
     fmtPhone: fmtPhone,
+    maskPhone: maskPhone,
+    isPlateQuery: isPlateQuery,
+    canDelete: canDelete,
     digits: digits,
     markDigits: markDigits,
     normalizeRows: normalizeRows,

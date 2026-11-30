@@ -128,19 +128,30 @@ var Logger = { log: function () { } };
     return true;
   }
 
-    var PW = (typeof CONFIG !== 'undefined' && CONFIG.PASSWORD) ? CONFIG.PASSWORD : 'PASSWORD';
+    var VIEW = (typeof CONFIG !== 'undefined' && CONFIG.VIEW_PASSWORD) ? String(CONFIG.VIEW_PASSWORD) : '';
+    var ADMIN = (typeof CONFIG !== 'undefined' && CONFIG.ADMIN_PASSWORD) ? String(CONFIG.ADMIN_PASSWORD) : '';
 
   function run() {
-    /* --- 비밀번호 확인 --- */
+    /* --- 비밀번호 두 개: 조회용·관리자 --- */
+    t('Apps Script에 조회용·관리자 비밀번호가 따로 있음', !!VIEW && !!ADMIN && VIEW !== ADMIN, VIEW + '/' + ADMIN);
+
     freshSheet();
     var bad = callGet({ action: 'list', token: '0000' });
     t('틀린 비밀번호는 거부', bad.ok === false && /비밀번호/.test(bad.error), JSON.stringify(bad));
 
-    var ping = callGet({ action: 'ping', token: PW });
-    t('ping 성공 + 명단 수', ping.ok === true && ping.count === 7, JSON.stringify(ping));
+    var pingV = callGet({ action: 'ping', token: VIEW });
+    t('조회용 ping 성공 + 명단 수', pingV.ok === true && pingV.count === 7, JSON.stringify(pingV));
+    eq('조회용은 role=viewer', pingV.role, 'viewer');
+    var pingA = callGet({ action: 'ping', token: ADMIN });
+    t('관리자 ping 성공 + 명단 수', pingA.ok === true && pingA.count === 7, JSON.stringify(pingA));
+    eq('관리자는 role=admin', pingA.role, 'admin');
 
-    var list = callGet({ action: 'list', token: PW });
-    eq('list 명단 수', list.rows.length, 7);
+    var list = callGet({ action: 'list', token: VIEW });
+    eq('조회용 list 명단 수', list.rows.length, 7);
+    eq('조회용 list 도 role=viewer', list.role, 'viewer');
+    var listA = callGet({ action: 'list', token: ADMIN });
+    eq('관리자 list 명단 수', listA.rows.length, 7);
+    eq('관리자 list role=admin', listA.role, 'admin');
     eq('list 1번 내선', list.rows[0].ext, '3000');
     eq('list 2번 내선', list.rows[1].ext, '3100');
     eq('list 3번 내선', list.rows[2].ext, '3102');
@@ -150,9 +161,9 @@ var Logger = { log: function () { } };
     eq('내선번호 없는 사람은 뒤', list.rows[6].name, '너머버');
     eq('GET은 시트를 건드리지 않음(연번 그대로)', sheetRows()[0][0], 1);
 
-    /* --- 추가 --- */
-    var add = callPost({ action: 'add', token: PW, name: '신규테스트', rank: '교사', car: '모닝', plate: '777하7777', phone: '010-7777-7777', ext: '3101' });
-    t('추가 성공', add.ok === true, JSON.stringify(add));
+    /* --- 추가: 조회용 비밀번호로도 가능 --- */
+    var add = callPost({ action: 'add', token: VIEW, name: '신규테스트', rank: '교사', car: '모닝', plate: '777하7777', phone: '010-7777-7777', ext: '3101' });
+    t('추가 성공(조회용 비밀번호)', add.ok === true, JSON.stringify(add));
     eq('추가 후 인원', add.rows.length, 8);
     eq('추가한 사람 위치(3101 → 3100과 3102 사이)', add.rows[2].name, '신규테스트');
     eq('추가한 사람 연번(A열 재정렬)', add.added && add.added.no, 3);
@@ -162,22 +173,28 @@ var Logger = { log: function () { } };
     eq('추가 후에도 기존 사람 차량번호 보존', sheetRows()[0][4], '111가1111');
 
     /* --- 같은 사람 또 추가 --- */
-    var dup = callPost({ action: 'add', token: PW, name: '신규테스트', rank: '교사', car: '모닝', plate: '777하7777', phone: '', ext: '3101' });
+    var dup = callPost({ action: 'add', token: VIEW, name: '신규테스트', rank: '교사', car: '모닝', plate: '777하7777', phone: '', ext: '3101' });
     t('같은 이름·차량번호는 거부', dup.ok === false && /이미/.test(dup.error), JSON.stringify(dup));
     eq('거부되면 인원 그대로', sheetRows().length, 8);
 
     /* --- 이름 없이 추가 --- */
-    var noName = callPost({ action: 'add', token: PW, name: '   ', ext: '3101' });
+    var noName = callPost({ action: 'add', token: VIEW, name: '   ', ext: '3101' });
     t('이름 없으면 거부', noName.ok === false && /이름/.test(noName.error), JSON.stringify(noName));
+
+    /* --- 삭제: 조회용 비밀번호는 거부 --- */
+    var delViewer = callPost({ action: 'delete', token: VIEW, no: 4, name: '신규테스트', plate: '777하7777', ext: '3101' });
+    t('조회용 비밀번호로는 삭제 불가', delViewer.ok === false && /관리자/.test(delViewer.error), JSON.stringify(delViewer));
+    eq('조회용 삭제가 막혀도 인원 그대로', sheetRows().length, 8);
+    t('조회용 삭제 시도 뒤에도 줄이 남아 있음', sheetRows().some(function (r) { return String(r[1]) === '신규테스트'; }));
 
     /* --- 삭제 (틀린 비밀번호) --- */
     var delBad = callPost({ action: 'delete', token: '1234', no: 4, name: '신규테스트', plate: '777하7777', ext: '3101' });
     t('틀린 비밀번호로는 삭제 불가', delBad.ok === false && /비밀번호/.test(delBad.error), JSON.stringify(delBad));
     eq('삭제 안 됐으면 인원 그대로', sheetRows().length, 8);
 
-    /* --- 삭제 --- */
-    var del = callPost({ action: 'delete', token: PW, no: 4, name: '신규테스트', plate: '777하7777', ext: '3101' });
-    t('삭제 성공', del.ok === true, JSON.stringify(del));
+    /* --- 삭제: 관리자 비밀번호 --- */
+    var del = callPost({ action: 'delete', token: ADMIN, no: 4, name: '신규테스트', plate: '777하7777', ext: '3101' });
+    t('관리자 비밀번호로 삭제 성공', del.ok === true, JSON.stringify(del));
     eq('삭제 후 인원', del.rows.length, 7);
     eq('삭제 후 연번 재정렬', del.rows[3].name, '서석쉬');
     t('시트 A열 1~N 유지', seqOk(), JSON.stringify(sheetRows().map(function (r) { return r[0]; })));
@@ -186,18 +203,24 @@ var Logger = { log: function () { } };
     eq('시트 잔여 줄 수(빈 줄 없음)', sheetRows().length, 7);
 
     /* --- 없는 사람 삭제 --- */
-    var delNone = callPost({ action: 'delete', token: PW, no: 99, name: '없는사람', plate: '', ext: '' });
+    var delNone = callPost({ action: 'delete', token: ADMIN, no: 99, name: '없는사람', plate: '', ext: '' });
     t('없는 사람 삭제는 안내', delNone.ok === false && /찾지 못했습니다/.test(delNone.error), JSON.stringify(delNone));
 
     /* --- 내선번호 없는 사람 추가 → 맨 뒤 --- */
-    var addNoExt = callPost({ action: 'add', token: PW, name: '무내선', rank: '전임지도자', car: '', plate: '', phone: '', ext: '' });
+    var addNoExt = callPost({ action: 'add', token: VIEW, name: '무내선', rank: '전임지도자', car: '', plate: '', phone: '', ext: '' });
     t('내선번호 없이도 추가', addNoExt.ok === true, JSON.stringify(addNoExt));
     eq('내선번호 없으면 맨 뒤', addNoExt.rows[addNoExt.rows.length - 1].name, '무내선');
     eq('시트 마지막 줄도 무내선', sheetRows()[sheetRows().length - 1][1], '무내선');
 
     /* --- 알 수 없는 요청 --- */
-    var unknown = callPost({ action: 'zzz', token: PW });
+    var unknown = callPost({ action: 'zzz', token: VIEW });
     t('알 수 없는 action은 거부', unknown.ok === false, JSON.stringify(unknown));
+
+    /* --- 비밀번호가 없으면 거부 --- */
+    var noTok = callGet({ action: 'list' });
+    t('비밀번호 없으면 조회 거부', noTok.ok === false && /비밀번호/.test(noTok.error), JSON.stringify(noTok));
+    var noTokPost = callPost({ action: 'delete', no: 1, name: '가나다', plate: '111가1111' });
+    t('비밀번호 없으면 삭제 거부', noTokPost.ok === false && /비밀번호/.test(noTokPost.error), JSON.stringify(noTokPost));
 
     /* --- 시트 확인용 출력 --- */
     document.getElementById('sheet').textContent = sheetRows().map(function (r) {

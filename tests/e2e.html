@@ -135,7 +135,8 @@ SHEET = makeSheet([
     document.title = (fail ? 'FAIL ' : 'PASS ') + pass + '/' + (pass + fail);
   }
 
-  var PW = (typeof CONFIG !== 'undefined' && CONFIG.PASSWORD) ? CONFIG.PASSWORD : '';
+  var VIEW = (typeof CONFIG !== 'undefined' && CONFIG.VIEW_PASSWORD) ? String(CONFIG.VIEW_PASSWORD) : '';
+  var ADMIN = (typeof CONFIG !== 'undefined' && CONFIG.ADMIN_PASSWORD) ? String(CONFIG.ADMIN_PASSWORD) : '';
 
   function run() {
     var M = window.MCS;
@@ -148,17 +149,28 @@ SHEET = makeSheet([
     eq('기본 주소를 쓸 때 주소 칸은 비어 있음', (document.getElementById('cfgUrl') || {}).value, '');
     eq('연결 전에는 목록이 비어 안내', document.querySelector('#listBody .empty') ? 'ok' : 'none', 'ok');
 
-    /* --- 2. 연결(비밀번호) → 명단 불러오기 : 시험용 서버 주소만 고급 설정에 넣는다 --- */
+    /* --- 2. 연결(조회용 비밀번호) → 명단 불러오기 : 시험용 서버 주소만 고급 설정에 넣는다 --- */
     document.getElementById('cfgUrl').value = 'https://app.test/exec';
-    document.getElementById('cfgPw').value = PW;
+    document.getElementById('cfgPw').value = VIEW;
     document.querySelector('[data-act="cfg-save"]').click();
     return sleep(400).then(function () {
       eq('연결하면 명단 7명', rowCount(), 7);
       eq('연결되면 설정 카드가 사라짐', document.getElementById('setupCard').hidden, 'true');
       eq('넣은 주소로 연결 저장', MCS.state.cfg.url, 'https://app.test/exec');
-      t('연결 상태 표시', /연결됨/.test(document.getElementById('connState').textContent), document.getElementById('connState').textContent);
+      eq('조회용 비밀번호로 들어옴', MCS.state.role, 'viewer');
+      t('연결 상태에 조회용 표시', /연결됨 \(조회용\)/.test(document.getElementById('connState').textContent), document.getElementById('connState').textContent);
       eq('첫 줄은 내선 3000', document.querySelector('.tbl tbody tr .c-ext b').textContent, '3000');
       eq('마지막 줄은 내선 없는 사람', document.querySelectorAll('.tbl tbody tr .c-nm b')[6].textContent, '너머버');
+
+      /* --- 2-1. 전체 목록은 핸드폰번호를 가린다 --- */
+      eq('표 첫 줄 핸드폰 가림', document.querySelector('.tbl tbody tr .c-ph .masked').textContent, '010-****-****');
+      t('표에 tel: 링크 없음', !document.querySelector('.tbl tbody .c-ph a'));
+      t('카드에도 tel: 링크 없음', !document.querySelector('.mcard .m3 a'));
+      t('목록 머리글에 가림 안내', /핸드폰번호 가림/.test(document.getElementById('listSub').textContent), document.getElementById('listSub').textContent);
+
+      /* --- 2-2. 조회용은 삭제 버튼이 없다 --- */
+      eq('조회용이면 삭제 버튼 없음(표)', document.querySelectorAll('.tbl tbody .x').length, 0);
+      eq('조회용이면 삭제 버튼 없음(카드)', document.querySelectorAll('.mcard .x').length, 0);
 
       /* --- 3. 차량번호 4자리 조회 --- */
       var q = document.getElementById('q');
@@ -169,9 +181,18 @@ SHEET = makeSheet([
       eq('8119 → 1명', document.querySelectorAll('#qOut .hit').length, 1);
       eq('조회 결과 이름', document.querySelector('#qOut .hit-name').textContent, '서석쉬');
       eq('조회 결과 내선', document.querySelector('#qOut .big.ext b').textContent, '3103');
-      eq('조회 결과 전화 링크', document.querySelector('#qOut .big.ph a').getAttribute('href'), 'tel:01055555555');
+      eq('차량번호 조회 결과 전화 링크', document.querySelector('#qOut .big.ph a').getAttribute('href'), 'tel:01055555555');
+      eq('조회 결과 목록은 그래도 가림', document.querySelector('.tbl tbody tr .c-ph .masked').textContent, '010-****-****');
 
-      /* --- 4. 신규 입력 → 시트 저장·정렬 --- */
+      /* --- 3-1. 이름으로 찾으면 핸드폰번호는 가림 --- */
+      document.getElementById('q').value = '서석쉬';
+      document.getElementById('q').dispatchEvent(new Event('input', { bubbles: true }));
+      return sleep(240);
+    }).then(function () {
+      t('이름 검색 결과 핸드폰 가림', !!document.querySelector('#qOut .big.ph .masked'), (document.querySelector('#qOut .big.ph') || {}).textContent);
+      t('이름 검색이면 tel: 링크 없음', !document.querySelector('#qOut .big.ph a'));
+
+      /* --- 4. 신규 입력 → 시트 저장·정렬 (조회용 비밀번호로도 가능) --- */
       document.querySelector('[data-act="q-clear"]').click();
       document.querySelector('[data-act="add-toggle"]').click();
       return sleep(80);
@@ -202,7 +223,21 @@ SHEET = makeSheet([
       eq('다시 불러와도 8명', rowCount(), 8);
       eq('다시 불러와도 순서 유지', document.querySelectorAll('.tbl tbody tr .c-nm b')[2].textContent, '이오이');
 
-      /* --- 6. 삭제: 틀린 비밀번호 --- */
+      /* --- 6. 관리자 비밀번호로 바꾸면 삭제 버튼이 나온다 --- */
+      document.querySelector('[data-act="settings"]').click();
+      return sleep(80);
+    }).then(function () {
+      document.getElementById('mPw').value = ADMIN;
+      document.getElementById('mUrl').value = 'https://app.test/exec';
+      document.querySelector('[data-act="cfg-apply"]').click();
+      return sleep(500);
+    }).then(function () {
+      eq('관리자 비밀번호로 다시 연결', MCS.state.role, 'admin');
+      eq('관리자면 삭제 버튼 8개', document.querySelectorAll('.tbl tbody .x').length, 8);
+      t('관리자면 조회용 표시가 사라짐', !/\(조회용\)/.test(document.getElementById('connState').textContent), document.getElementById('connState').textContent);
+      eq('관리자로 연결해도 8명', rowCount(), 8);
+
+      /* --- 7. 삭제: 틀린 비밀번호 --- */
       var btn = document.querySelectorAll('.x')[2];
       btn.click();
       return sleep(100);
@@ -214,8 +249,16 @@ SHEET = makeSheet([
       t('틀린 비밀번호는 거부', /비밀번호/.test(document.getElementById('delSt').textContent), document.getElementById('delSt').textContent);
       eq('거부되면 인원 그대로', sheetNames().length, 8);
 
-      /* --- 7. 삭제: 맞는 비밀번호 --- */
-      document.getElementById('delPw').value = PW;
+      /* --- 7-1. 삭제 창에 조회용 비밀번호를 넣어도 서버가 막는다 --- */
+      document.getElementById('delPw').value = VIEW;
+      document.querySelector('[data-act="del-ok"]').click();
+      return sleep(500);
+    }).then(function () {
+      t('조회용 비밀번호로는 삭제 거부', /관리자/.test(document.getElementById('delSt').textContent), document.getElementById('delSt').textContent);
+      eq('조회용 삭제가 막혀도 인원 그대로', sheetNames().length, 8);
+
+      /* --- 8. 삭제: 관리자 비밀번호 --- */
+      document.getElementById('delPw').value = ADMIN;
       document.querySelector('[data-act="del-ok"]').click();
       return sleep(600);
     }).then(function () {

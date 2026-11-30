@@ -90,6 +90,19 @@ window.MCS_TEST_ROWS = [
     eq('전화번호 10자리', M.fmtPhone('0212345678'), '021-234-5678');
     eq('내선번호는 그대로', M.fmtPhone('3102'), '3102');
 
+    /* ---- 핸드폰번호 가림 / 차량번호 조회 판정 ---- */
+    eq('핸드폰번호 가림(11자리)', M.maskPhone('010-1111-1111'), '010-****-****');
+    eq('핸드폰번호 가림(숫자만)', M.maskPhone('01055556666'), '010-****-****');
+    eq('핸드폰번호 가림(10자리)', M.maskPhone('0212345678'), '021-***-****');
+    eq('핸드폰번호 없으면 빈 값', M.maskPhone(''), '');
+    t('가린 값에 원래 번호가 남지 않음', M.maskPhone('010-3333-4444').indexOf('3333') < 0, M.maskPhone('010-3333-4444'));
+    t('차량번호 4자리는 차량번호 조회', M.isPlateQuery('8119'));
+    t('차량번호 7자리도 차량번호 조회', M.isPlateQuery('1234567'));
+    t('차량번호 조회는 공백·줄표 허용', M.isPlateQuery('12-34'));
+    t('숫자 3자리는 차량번호 조회가 아님', !M.isPlateQuery('990'));
+    t('이름은 차량번호 조회가 아님', !M.isPlateQuery('서석쉬'));
+    t('빈 값은 차량번호 조회가 아님', !M.isPlateQuery(''));
+
     /* ---- 정렬: 내선번호 오름차순, 없는 사람은 뒤 ---- */
     var s = M.sortRows(M.normalizeRows(rows));
     eq('정렬 결과 수', s.length, 7);
@@ -125,10 +138,16 @@ window.MCS_TEST_ROWS = [
     eq('표 마지막 줄(내선 없음)', trs[6].querySelector('.c-nm b').textContent, '너머버');
     eq('휴대폰 카드 수', document.querySelectorAll('.mcard').length, 7);
     eq('휴대폰 카드 첫 줄 내선', document.querySelector('.mcard .m-ext b').textContent, '3000');
-    t('표의 핸드폰은 tel: 링크', (function () {
-      var a = document.querySelector('.tbl tbody tr .c-ph a');
-      return a && a.getAttribute('href') === 'tel:01011111111';
-    })());
+
+    /* ---- 전체 목록은 핸드폰번호를 가린다(표·카드 모두, tel: 링크 없음) ---- */
+    eq('표의 핸드폰번호는 가림', document.querySelector('.tbl tbody tr .c-ph .masked').textContent, '010-****-****');
+    t('표에 tel: 링크가 없음', !document.querySelector('.tbl tbody tr .c-ph a'));
+    eq('모든 줄이 가림', Array.prototype.filter.call(document.querySelectorAll('.tbl tbody tr .c-ph'), function (td) {
+      return /\*\*\*\*/.test(td.textContent);
+    }).length, 5);
+    eq('카드 핸드폰번호도 가림', document.querySelector('.mcard .m3 .tel').textContent, '010-****-****');
+    t('카드에 tel: 링크가 없음', !document.querySelector('.mcard .m3 a'));
+    t('목록 머리글에 가림 안내', /핸드폰번호 가림/.test(document.getElementById('listSub').textContent), document.getElementById('listSub').textContent);
 
     /* ---- 화면: 찾기 (입력 → 결과) ---- */
     var q = document.getElementById('q');
@@ -140,7 +159,35 @@ window.MCS_TEST_ROWS = [
       eq('결과 이름', document.querySelector('#qOut .hit-name').textContent, '서석쉬');
       eq('결과 내선 크게', document.querySelector('#qOut .big.ext b').textContent, '3103');
       eq('결과 핸드폰 tel:', document.querySelector('#qOut .big.ph a').getAttribute('href'), 'tel:01055555555');
+      t('차량번호 조회 결과에는 안내 문구 없음', !document.querySelector('#qOut .ph-hint'));
       eq('결과 목록도 걸러짐', document.querySelectorAll('.tbl tbody tr').length, 1);
+      eq('조회 결과가 걸러져도 목록은 가림', document.querySelector('.tbl tbody tr .c-ph .masked').textContent, '010-****-****');
+      t('조회 결과 목록에는 tel: 링크 없음', !document.querySelector('.tbl tbody tr .c-ph a'));
+
+      /* 이름으로 찾으면 핸드폰번호는 가림 */
+      q.value = '서석쉬';
+      q.dispatchEvent(new Event('input', { bubbles: true }));
+      return sleep(220);
+    }).then(function () {
+      eq('이름으로 찾은 결과도 나옴', document.querySelectorAll('#qOut .hit').length, 1);
+      t('이름으로 찾으면 핸드폰번호 가림', !!document.querySelector('#qOut .big.ph .masked'), (document.querySelector('#qOut .big.ph') || {}).textContent);
+      t('이름으로 찾으면 tel: 링크 없음', !document.querySelector('#qOut .big.ph a'));
+      t('이름으로 찾으면 차량번호 조회 안내', /차량번호 4자리/.test((document.querySelector('#qOut .ph-hint') || {}).textContent || ''));
+
+      /* 직급으로 찾아도 같다 */
+      q.value = '교장';
+      q.dispatchEvent(new Event('input', { bubbles: true }));
+      return sleep(220);
+    }).then(function () {
+      t('직급으로 찾으면 tel: 링크 없음', !document.querySelector('#qOut .big.ph a'));
+
+      /* 숫자 3자리로는 핸드폰번호를 보여 주지 않는다 */
+      q.value = '990';
+      q.dispatchEvent(new Event('input', { bubbles: true }));
+      return sleep(220);
+    }).then(function () {
+      eq('숫자 3자리(990) 조회는 됨', document.querySelectorAll('#qOut .hit').length, 1);
+      t('숫자 3자리로는 핸드폰번호 가림', !!document.querySelector('#qOut .big.ph .masked') && !document.querySelector('#qOut .big.ph a'));
 
       /* 지우기 */
       document.querySelector('[data-act="q-clear"]').click();
@@ -148,6 +195,40 @@ window.MCS_TEST_ROWS = [
     }).then(function () {
       eq('지우면 전체 목록 복귀', document.querySelectorAll('.tbl tbody tr').length, 7);
       eq('입력창 비움', document.getElementById('q').value, '');
+
+      /* ---- 인쇄해도 가림 유지 ---- */
+      var q0 = document.getElementById('q');
+      q0.value = '';
+      q0.dispatchEvent(new Event('input', { bubbles: true }));
+      return sleep(150);
+    }).then(function () {
+      document.dispatchEvent(new Event('beforeprint'));
+      t('인쇄 머리글에 가림 안내', /핸드폰번호 가림/.test(document.getElementById('printHead').textContent), document.getElementById('printHead').textContent);
+      eq('인쇄 표도 핸드폰번호 가림', document.querySelector('.tbl tbody tr .c-ph .masked').textContent, '010-****-****');
+      t('인쇄 표에 tel: 링크 없음', !document.querySelector('.tbl tbody tr .c-ph a'));
+      document.dispatchEvent(new Event('afterprint'));
+
+      /* ---- 조회용 비밀번호로 들어오면 삭제 버튼이 없다 ---- */
+      document.getElementById('q').value = '';
+      M.state.q = '';
+      M.state.role = 'viewer';
+      M.renderAll();
+      eq('조회용이면 표에 삭제 버튼 없음', document.querySelectorAll('.tbl tbody .x').length, 0);
+      eq('조회용이면 카드에도 삭제 버튼 없음', document.querySelectorAll('.mcard .x').length, 0);
+      t('조회용이면 관리 열도 없음', !document.querySelector('.tbl thead .c-del'));
+      t('상태줄에 조회용 표시', /조회용/.test(document.getElementById('connState').textContent), document.getElementById('connState').textContent);
+      eq('조회용이어도 목록은 그대로', document.querySelectorAll('.tbl tbody tr').length, 7);
+
+      /* 관리자로 바꾸면 삭제 버튼이 다시 나온다 */
+      M.state.role = 'admin';
+      M.renderAll();
+      eq('관리자면 삭제 버튼 7개', document.querySelectorAll('.tbl tbody .x').length, 7);
+      t('관리자면 관리 열 있음', !!document.querySelector('.tbl thead .c-del'));
+
+      /* 비밀번호를 모르는 예전 서버(role 없음)에서는 삭제 버튼을 그대로 보여 준다 */
+      M.state.role = '';
+      M.renderAll();
+      eq('role 없으면 삭제 버튼 그대로', document.querySelectorAll('.tbl tbody .x').length, 7);
 
       /* ---- 삭제 버튼 → 비밀번호 모달 ---- */
       document.querySelector('.tbl tbody tr .x').click();

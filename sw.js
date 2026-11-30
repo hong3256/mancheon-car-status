@@ -3,7 +3,7 @@
    · 화면 파일(styles.css·app.js·아이콘)은 캐시 우선(stale-while-revalidate).
    · 교직원 명단은 캐시에 저장하지 않는다(불러올 때마다 Apps Script에서 받아온다).
 */
-var CACHE = 'mancheon-car-v4';
+var CACHE = 'mancheon-car-v5';
 var SHELL = new URL('./index.html', self.location.href).href;
 var CORE = [
   './',

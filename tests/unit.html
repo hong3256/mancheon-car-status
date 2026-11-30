@@ -148,9 +148,32 @@ window.MCS_TEST_ROWS = [
     }).then(function () {
       t('연결 설정 창 열림', !!document.getElementById('mUrl'));
       t('연결 설정에 저장된 주소 표시', (document.getElementById('mUrl') || {}).value !== undefined);
+
+      /* ---- 연결 설정 검증 ---- */
+      document.getElementById('mUrl').value = '';
+      document.getElementById('mPw').value = '';
+      document.querySelector('[data-act="cfg-apply"]').click();
+      return sleep(60);
+    }).then(function () {
+      eq('주소 없이 저장하면 안내', document.getElementById('mSt').textContent, 'Apps Script 웹앱 주소를 넣어 주세요.');
+      document.getElementById('mUrl').value = 'https://script.google.com/macros/s/ABC/exec';
+      document.querySelector('[data-act="cfg-apply"]').click();
+      return sleep(60);
+    }).then(function () {
+      eq('비밀번호 없이 저장하면 안내', document.getElementById('mSt').textContent, '비밀번호를 넣어 주세요.');
       document.querySelector('[data-act="modal-close"]').click();
       return sleep(40);
-    }).then(finish)['catch'](function (e) {
+    }).then(function () {
+      /* ---- 닿지 않는 주소 → 오류 안내 ---- */
+      MCS.state.cfg = { url: 'https://127.0.0.1:1/exec', token: '0000' };
+      return MCS.load();
+    }).then(function () {
+      return sleep(300);
+    }).then(function () {
+      t('닿지 않는 주소 → 실패 표시', /불러오기 실패/.test(document.getElementById('connState').textContent), document.getElementById('connState').textContent);
+      t('오류 화면에 다시 시도 버튼', !!document.querySelector('#listBody .empty.err [data-act="reload"]'));
+      finish();
+    })['catch'](function (e) {
       t('점검 실행 중 오류', false, e && e.message);
       finish();
     });

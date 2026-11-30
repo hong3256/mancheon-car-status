@@ -704,7 +704,13 @@
       state.busy = false;
       if (btn) btn.disabled = false;
       applyRows(j.rows);
-      state.highlight = [j.added && j.added.no, j.added && j.added.name, j.added && j.added.plate, j.added && j.added.ext].join('|');
+      state.highlight = '';
+      for (var i = 0; i < state.rows.length; i++) {
+        if (state.rows[i].name === data.name && state.rows[i].plate === data.plate && state.rows[i].ext === cleanExt(data.ext)) {
+          state.highlight = rowKey(state.rows[i]);
+          break;
+        }
+      }
       form.reset();
       setSt('addSt', '', true);
       renderAll();
@@ -923,7 +929,9 @@
     applyRows: applyRows,
     renderAll: renderAll,
     load: load,
-    rowKey: rowKey
+    rowKey: rowKey,
+    cleanExt: cleanExt,
+    openSettings: openSettings
   };
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', mount);

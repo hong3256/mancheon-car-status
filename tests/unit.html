@@ -24,8 +24,8 @@ window.MCS_TEST_ROWS = [
   { no: 2, name: '라마바', rank: '교감', car: '아우디A6', plate: '222나2222', phone: '010-2222-2222', ext: '3100' },
   { no: 3, name: '사아자', rank: '교사', car: '모닝', plate: '333다3333', phone: '', ext: 3102 },
   { no: 4, name: '차카타', rank: '조리실무사', car: '', plate: '', phone: '', ext: '3120' },
-  { no: 5, name: '파하거', rank: '조리실무사', car: 'K5', plate: '54어2282', phone: '010-2344-8692', ext: '3,120' },
-  { no: 6, name: '너머버', rank: '전임지도자', car: '산타페', plate: '229버6116', phone: '010-4509-2918', ext: '' },
+  { no: 5, name: '파하거', rank: '조리실무사', car: 'K5', plate: '123가4567', phone: '010-3333-4444', ext: '3,120' },
+  { no: 6, name: '너머버', rank: '전임지도자', car: '산타페', plate: '999하0000', phone: '010-5555-6666', ext: '' },
   { no: 7, name: '서석쉬', rank: '교사', car: '셀토스', plate: '555마8119', phone: '010-5555-5555', ext: '3103' }
 ];
 </script>
@@ -50,7 +50,7 @@ window.MCS_TEST_ROWS = [
     eq('extNum 쉼표 제거', M.extNum('3,120'), 3120);
     eq('extNum 빈 값', M.extNum(''), 'null');
     eq('extNum 글자만', M.extNum('교무실'), 'null');
-    eq('전화번호 표시', M.fmtPhone('01043314632'), '010-4331-4632');
+    eq('전화번호 표시', M.fmtPhone('01012345678'), '010-1234-5678');
     eq('전화번호 10자리', M.fmtPhone('0212345678'), '021-234-5678');
     eq('내선번호는 그대로', M.fmtPhone('3102'), '3102');
 
@@ -68,8 +68,8 @@ window.MCS_TEST_ROWS = [
     var h1 = M.searchRows(M.normalizeRows(rows), '8119');
     eq('8119 → 1명', h1.length, 1);
     eq('8119 → 서석쉬', h1[0] && h1[0].name, '서석쉬');
-    var h2 = M.searchRows(M.normalizeRows(rows), '961');   /* 가운데 일치 */
-    eq('961 → 1명(차량번호 가운데)', h2.length, 1);
+    var h2 = M.searchRows(M.normalizeRows(rows), '990');   /* 가운데 일치 */
+    eq('990 → 1명(차량번호 가운데)', h2.length, 1);
     var h3 = M.searchRows(M.normalizeRows(rows), '222');
     eq('222 → 1명', h3.length, 1);
     var h4 = M.searchRows(M.normalizeRows(rows), '조리');   /* 글자로 직급 찾기 */

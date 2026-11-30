@@ -291,7 +291,7 @@
       '          <label>이름 <em>*</em><input name="name" maxlength="20" placeholder="예) 홍길동"></label>' +
       '          <label>직급<input name="rank" maxlength="20" placeholder="예) 교무부장"></label>' +
       '          <label>차종<input name="car" maxlength="30" placeholder="예) 그랜저"></label>' +
-      '          <label>차량번호<input name="plate" maxlength="20" placeholder="예) 304소8119"></label>' +
+      '          <label>차량번호<input name="plate" maxlength="20" placeholder="예) 123가4567"></label>' +
       '          <label>핸드폰번호<input name="phone" inputmode="tel" maxlength="20" placeholder="010-0000-0000"></label>' +
       '          <label>사무실 내선번호<input name="ext" inputmode="numeric" maxlength="10" placeholder="예) 3102"></label>' +
       '        </div>' +

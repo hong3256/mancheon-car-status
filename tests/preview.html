@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>차량현황 앱 — 화면 미리보기(시험용)</title>
+<link rel="stylesheet" href="../styles.css">
+</head>
+<body>
+<div id="app"></div>
+<script>
+/* 가짜 명단 — 시험용. 실제 교직원 정보는 여기에도, 저장소에도 없다. */
+window.MCS_TEST_ROWS = [
+  { no: 1, name: '가나다', rank: '교장', car: '그랜저', plate: '111가1111', phone: '010-1111-1111', ext: '3000' },
+  { no: 2, name: '라마바', rank: '교감', car: '아우디A6', plate: '222나2222', phone: '010-2222-2222', ext: '3100' },
+  { no: 3, name: '사아자', rank: '교무부장', car: '그랜저HG', plate: '185주3591', phone: '010-7767-7069', ext: '3102' },
+  { no: 4, name: '차카타', rank: '조리실무사', car: '', plate: '', phone: '', ext: '3120' },
+  { no: 5, name: '파하거', rank: '조리실무사', car: 'K5', plate: '54어2282', phone: '010-2344-8692', ext: '3120' },
+  { no: 6, name: '너머버', rank: '전임지도자', car: '산타페', plate: '229버6116', phone: '010-4509-2918', ext: '' },
+  { no: 7, name: '서석쉬', rank: '예술팀장', car: '셀토스', plate: '555마8119', phone: '010-5555-5555', ext: '3103' }
+];
+</script>
+<script src="../app.js"></script>
+<script>
+  /* 주소에 ?q=8119 를 붙이면 찾기 결과까지 그려진 화면을 본다 */
+  (function () {
+    var m = /[?&]q=([^&]*)/.exec(location.search);
+    if (!m) return;
+    setTimeout(function () {
+      var q = document.getElementById('q');
+      q.value = decodeURIComponent(m[1]);
+      q.dispatchEvent(new Event('input', { bubbles: true }));
+    }, 200);
+  })();
+</script>
+</body>
+</html>

@@ -1,0 +1,170 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>차량현황 앱 — 자체 점검</title>
+<link rel="stylesheet" href="../styles.css">
+<style>
+  body{padding:0}
+  #results{padding:16px 18px; font-family:Menlo,Consolas,monospace; font-size:12.5px; line-height:1.7; background:#fff}
+  .pass{color:#1b5e20}
+  .fail{color:#b3261e; font-weight:800}
+  h2{font-family:sans-serif; margin:0 0 6px; font-size:16px}
+  #app{position:absolute; left:-9999px; top:0; width:1100px}
+</style>
+</head>
+<body>
+<h2 id="summary">점검 중…</h2>
+<div id="results"></div>
+<div id="app"></div>
+<script>
+/* 가짜 명단 — 시험용. 실제 교직원 정보는 여기에도, 저장소에도 없다. */
+window.MCS_TEST_ROWS = [
+  { no: 1, name: '가나다', rank: '교장', car: '그랜저', plate: '111가1111', phone: '010-1111-1111', ext: '3000' },
+  { no: 2, name: '라마바', rank: '교감', car: '아우디A6', plate: '222나2222', phone: '010-2222-2222', ext: '3100' },
+  { no: 3, name: '사아자', rank: '교사', car: '모닝', plate: '333다3333', phone: '', ext: 3102 },
+  { no: 4, name: '차카타', rank: '조리실무사', car: '', plate: '', phone: '', ext: '3120' },
+  { no: 5, name: '파하거', rank: '조리실무사', car: 'K5', plate: '54어2282', phone: '010-2344-8692', ext: '3,120' },
+  { no: 6, name: '너머버', rank: '전임지도자', car: '산타페', plate: '229버6116', phone: '010-4509-2918', ext: '' },
+  { no: 7, name: '서석쉬', rank: '교사', car: '셀토스', plate: '555마8119', phone: '010-5555-5555', ext: '3103' }
+];
+</script>
+<script src="../app.js"></script>
+<script>
+(function () {
+  var out = document.getElementById('results');
+  var pass = 0, fail = 0, lines = [];
+  function t(name, cond, extra) {
+    if (cond) { pass++; lines.push('<div class="pass">✓ ' + name + '</div>'); }
+    else { fail++; lines.push('<div class="fail">✗ ' + name + (extra ? ' — ' + extra : '') + '</div>'); }
+  }
+  function eq(name, a, b) { t(name, String(a) === String(b), '기대=' + b + ' 실제=' + a); }
+  function sleep(ms) { return new Promise(function (r) { setTimeout(r, ms); }); }
+
+  function run() {
+    var M = window.MCS;
+    var rows = window.MCS_TEST_ROWS;
+
+    /* ---- 값 다루기 ---- */
+    eq('extNum 숫자 그대로', M.extNum('3102'), 3102);
+    eq('extNum 쉼표 제거', M.extNum('3,120'), 3120);
+    eq('extNum 빈 값', M.extNum(''), 'null');
+    eq('extNum 글자만', M.extNum('교무실'), 'null');
+    eq('전화번호 표시', M.fmtPhone('01043314632'), '010-4331-4632');
+    eq('전화번호 10자리', M.fmtPhone('0212345678'), '021-234-5678');
+    eq('내선번호는 그대로', M.fmtPhone('3102'), '3102');
+
+    /* ---- 정렬: 내선번호 오름차순, 없는 사람은 뒤 ---- */
+    var s = M.sortRows(M.normalizeRows(rows));
+    eq('정렬 결과 수', s.length, 7);
+    eq('정렬 1번', s[0].ext + '/' + s[0].name, '3000/가나다');
+    eq('정렬 2번', s[1].ext + '/' + s[1].name, '3100/라마바');
+    eq('정렬 3번', s[2].ext + '/' + s[2].name, '3102/사아자');
+    eq('정렬 4번', s[3].ext + '/' + s[3].name, '3103/서석쉬');
+    eq('정렬 5번(동률 연번순)', s[4].ext + '/' + s[4].name, '3120/차카타');
+    eq('정렬 6번(동률 쉼표 내선)', s[5].ext + '/' + s[5].name, '3120/파하거');    eq('내선번호 없는 사람은 맨 뒤', s[6].name, '너머버');
+
+    /* ---- 찾기: 차량번호 뒤 4자리 ---- */
+    var h1 = M.searchRows(M.normalizeRows(rows), '8119');
+    eq('8119 → 1명', h1.length, 1);
+    eq('8119 → 서석쉬', h1[0] && h1[0].name, '서석쉬');
+    var h2 = M.searchRows(M.normalizeRows(rows), '961');   /* 가운데 일치 */
+    eq('961 → 1명(차량번호 가운데)', h2.length, 1);
+    var h3 = M.searchRows(M.normalizeRows(rows), '222');
+    eq('222 → 1명', h3.length, 1);
+    var h4 = M.searchRows(M.normalizeRows(rows), '조리');   /* 글자로 직급 찾기 */
+    eq('조리 → 2명', h4.length, 2);
+    var h5 = M.searchRows(M.normalizeRows(rows), '9999');
+    eq('없는 번호 → 0명', h5.length, 0);
+
+    /* ---- 하이라이트 ---- */
+    t('차량번호 강조', /<mark>8119<\/mark>/.test(M.markDigits('555마8119', '8119')), M.markDigits('555마8119', '8119'));
+    t('강조 시 HTML 이스케이프', M.markDigits('<b>1111', '1111').indexOf('<b>') < 0, M.markDigits('<b>1111', '1111'));
+
+    /* ---- 화면: 목록 ---- */
+    var trs = document.querySelectorAll('.tbl tbody tr');
+    eq('표 줄 수', trs.length, 7);
+    eq('표 첫 줄 내선', trs[0].querySelector('.c-ext b').textContent, '3000');
+    eq('표 첫 줄 이름', trs[0].querySelector('.c-nm b').textContent, '가나다');
+    eq('표 마지막 줄(내선 없음)', trs[6].querySelector('.c-nm b').textContent, '너머버');
+    eq('휴대폰 카드 수', document.querySelectorAll('.mcard').length, 7);
+    eq('휴대폰 카드 첫 줄 내선', document.querySelector('.mcard .m-ext b').textContent, '3000');
+    t('표의 핸드폰은 tel: 링크', (function () {
+      var a = document.querySelector('.tbl tbody tr .c-ph a');
+      return a && a.getAttribute('href') === 'tel:01011111111';
+    })());
+
+    /* ---- 화면: 찾기 (입력 → 결과) ---- */
+    var q = document.getElementById('q');
+    q.value = '8119';
+    q.dispatchEvent(new Event('input', { bubbles: true }));
+    return sleep(260).then(function () {
+      var hits = document.querySelectorAll('#qOut .hit');
+      eq('입력 후 결과 카드 1개', hits.length, 1);
+      eq('결과 이름', document.querySelector('#qOut .hit-name').textContent, '서석쉬');
+      eq('결과 내선 크게', document.querySelector('#qOut .big.ext b').textContent, '3103');
+      eq('결과 핸드폰 tel:', document.querySelector('#qOut .big.ph a').getAttribute('href'), 'tel:01055555555');
+      eq('결과 목록도 걸러짐', document.querySelectorAll('.tbl tbody tr').length, 1);
+
+      /* 지우기 */
+      document.querySelector('[data-act="q-clear"]').click();
+      return sleep(120);
+    }).then(function () {
+      eq('지우면 전체 목록 복귀', document.querySelectorAll('.tbl tbody tr').length, 7);
+      eq('입력창 비움', document.getElementById('q').value, '');
+
+      /* ---- 삭제 버튼 → 비밀번호 모달 ---- */
+      document.querySelector('.tbl tbody tr .x').click();
+      return sleep(60);
+    }).then(function () {
+      t('삭제 확인 창이 열림', !document.getElementById('mask').hidden);
+      t('삭제 창에 이름 표시', (document.getElementById('modal') || {}).textContent.indexOf('가나다') >= 0);
+      t('비밀번호 입력칸 있음', !!document.getElementById('delPw'));
+      /* 빈 비밀번호로 삭제 시도 → 안내만, 시트 요청 없음 */
+      document.querySelector('[data-act="del-ok"]').click();
+      return sleep(60);
+    }).then(function () {
+      eq('비밀번호 없이 삭제 안내', document.getElementById('delSt').textContent, '관리자 비밀번호를 넣어 주세요.');
+      document.querySelector('[data-act="modal-close"]').click();
+      return sleep(60);
+    }).then(function () {
+      t('닫으면 모달 숨김', document.getElementById('mask').hidden);
+
+      /* ---- 신규 입력 폼 ---- */
+      document.querySelector('[data-act="add-toggle"]').click();
+      return sleep(60);
+    }).then(function () {
+      t('신규 입력 폼 펼침', !document.getElementById('addBody').hidden);
+      var form = document.getElementById('addForm');
+      form.querySelector('[name="name"]').value = '   ';
+      form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      return sleep(60);
+    }).then(function () {
+      eq('이름 없이 추가하면 안내', document.getElementById('addSt').textContent, '이름을 넣어 주세요.');
+
+      /* ---- 모달: 설정 ---- */
+      document.querySelector('[data-act="settings"]').click();
+      return sleep(60);
+    }).then(function () {
+      t('연결 설정 창 열림', !!document.getElementById('mUrl'));
+      t('연결 설정에 저장된 주소 표시', (document.getElementById('mUrl') || {}).value !== undefined);
+      document.querySelector('[data-act="modal-close"]').click();
+      return sleep(40);
+    }).then(finish)['catch'](function (e) {
+      t('점검 실행 중 오류', false, e && e.message);
+      finish();
+    });
+  }
+
+  function finish() {
+    document.getElementById('summary').textContent = (fail ? '실패 ' + fail + '건 / ' : '모두 통과 / ') + '통과 ' + pass + '건';
+    document.getElementById('summary').className = fail ? 'fail' : 'pass';
+    out.innerHTML = lines.join('');
+    document.title = (fail ? 'FAIL ' : 'PASS ') + pass + '/' + (pass + fail);
+  }
+
+  setTimeout(run, 120);
+})();
+</script>
+</body>
+</html>

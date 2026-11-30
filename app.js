@@ -10,7 +10,7 @@
 
   /* 기본 Apps Script 주소 — 평소에는 이 주소로 바로 연결하므로 사용자는 비밀번호만 넣으면 된다.
      (Apps Script 서버가 비밀번호 없이는 어떤 명단도 돌려주지 않으므로 주소가 공개되어도 개인정보는 안전하다.) */
-  var DEFAULT_URL = 'https://script.google.com/macros/s/AKfycby_QhPX6_a3bOYV5wquMSFPn3LS6g_mDbkvHj8oFWNwKaV51UXkhgcseBg3LtsV7Cy43g/exec';
+  var DEFAULT_URL = 'https://script.google.com/macros/s/AKfycbw-I14u5egyQ2UnYTiSF0eNofxk8UVydvYoSkxJsAbqtCWSqsqz_fd-ngIFxkIBhDH05A/exec';
 
   var CFG_KEY = 'mancheon_car_cfg_v2';     /* 연결 주소 + 비밀번호 */
   var CFG_KEY_V1 = 'mancheon_car_cfg_v1';  /* 예전 판 — 비밀번호만 이어받는다 */
